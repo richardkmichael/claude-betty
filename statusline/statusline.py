@@ -761,6 +761,13 @@ SEPARATORS = (" | ", " | ", " | ")
 # independent, and that the reset marker written once at the end of the run covers all of them. It
 # is three columns wide, the same as the separator, so joining costs the layout nothing.
 SHARED_JOIN = " · "
+
+# The sections take the item separator in place of whitespace once the line is too tight to space
+# them apart. A gap no wider than the separator would set the sections apart less clearly than the
+# separator does, for no saving in width.
+SECTION_JOIN = " | "
+MIN_GAP = len(SECTION_JOIN) + 1
+
 WEEKLY = "weekly"  # group tag for the gauges the plan's seven-day reset is shared across
 SAME_RESET = 60  # seconds apart within which two windows reset at the same instant
 
@@ -899,16 +906,22 @@ def assemble(items):
 
 
 def justify(left, centre, right, width):
-    """Left/centre/right across the terminal, degrading gracefully when it will not fit."""
-    plain = "  ".join(p for p in (left, centre, right) if p)
-    if width <= 0 or visible_len(plain) >= width:
-        return plain
-    left_w, centre_w, right_w = visible_len(left), visible_len(centre), visible_len(right)
+    """Left/centre/right across the terminal, the centre section centred where the gaps allow.
+
+    While there is room for every gap to be at least MIN_GAP wide, whitespace sets the sections
+    apart. Below that, the whitespace collapses and the sections are joined by SECTION_JOIN, so the
+    line divides every item the same way. That joined line may still be too wide, which fit() is
+    left to resolve by dropping items.
+    """
+    parts = [p for p in (left, centre, right) if p]
+    slack = width - sum(visible_len(p) for p in parts)
+    if width <= 0 or slack < (len(parts) - 1) * MIN_GAP:
+        return SECTION_JOIN.join(parts)
     if not centre:
-        return left + " " * max(1, width - left_w - right_w) + right
-    lead = max(1, (width - centre_w) // 2 - left_w)
-    trail = max(1, width - left_w - lead - centre_w - right_w)
-    return left + " " * lead + centre + " " * trail + right
+        return left + " " * slack + right
+    lead = (width - visible_len(centre)) // 2 - visible_len(left)
+    lead = min(max(lead, MIN_GAP if left else 0), slack - (MIN_GAP if right else 0))
+    return left + " " * lead + centre + " " * (slack - lead) + right
 
 
 def fit(data, width, cfg):

@@ -304,6 +304,23 @@ def test_reset_times_differing_by_microseconds_are_not_a_change():
     assert sl.limits_moved(None, before)
 
 
+def test_sections_are_spaced_apart_until_the_gap_is_no_wider_than_a_separator():
+    sl = load()
+    left, right = "5h 79% · 7d 21%", "Opus"
+    width = len(left) + sl.MIN_GAP + len(right)
+    assert sl.justify(left, "", right, width) == f"{left}{' ' * sl.MIN_GAP}{right}"
+    assert sl.justify(left, "", right, width - 1) == f"{left} | {right}"
+
+
+def test_the_centre_section_keeps_its_gaps_when_it_cannot_be_centred():
+    sl = load()
+    left, centre, right = "ctx 81% | 5h 79% | 7d 21%", "+1dir", "Opus"
+    gap = " " * sl.MIN_GAP
+    width = len(left) + len(centre) + len(right) + 2 * sl.MIN_GAP + 6
+    assert sl.justify(left, centre, right, width) == f"{left}{gap}{centre}{gap}      {right}"
+    assert sl.justify(left, centre, right, width - 7) == f"{left} | {centre} | {right}"
+
+
 def test_an_expired_token_is_not_used(monkeypatch):
     sl = load()
     blob = {"claudeAiOauth": {"accessToken": "t", "expiresAt": (time.time() - 5) * 1000}}
