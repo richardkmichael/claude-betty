@@ -23,10 +23,11 @@ Given paths instead of a hook event, it formats those files whole, e.g. to bring
 repository into line once.
 
 The body is formatted by mdformat: wrapped at WRAP_WIDTH, ordered lists numbered 1., 2., 3.,
-tables aligned, bold removed, existing double spaces after sentences kept and wiki links ([[name]])
-left unescaped.  Frontmatter that changed is formatted and linted by claude-yaml.  A file is
-written only if the result renders the same HTML as before, apart from removed bold.  Lint problems
-are returned to Claude as additional context.
+tables aligned, bold removed, existing double spaces after sentences kept, wiki links ([[name]])
+left unescaped and GitHub alert markers ([!NOTE]) kept alone on their line.  Frontmatter that
+changed is formatted and linted by claude-yaml.  A file is written only if the result renders the
+same HTML as before, apart from removed bold.  Lint problems are returned to Claude as additional
+context.
 
 Besides the dependencies above, this needs the mdformat-no-bold, mdformat-sentence-spacing and
 claude-yaml packages, passed with `uv run --with`.  See README.md.
@@ -65,6 +66,7 @@ PLUGIN_RULES = {
     "sentence_spacing": None,  # keeps the author's spacing, so nothing to report
     "indented_code": None,  # keeps edited code blocks as written, so nothing to report
     "wiki_links": None,  # keeps [[name]] as written, so nothing to report
+    "alerts": None,  # keeps GitHub alert markers on their own line, so nothing to report
 }
 EXTENSIONS = set(PLUGIN_RULES)
 MDFORMAT_OPTIONS = {"wrap": WRAP_WIDTH}
@@ -225,6 +227,50 @@ class _WikiLinks:
 
 
 mdformat.plugins.PARSER_EXTENSIONS["wiki_links"] = _WikiLinks
+
+# A GitHub alert marker.  GitHub renders a blockquote as an alert only when the marker is alone on
+# the blockquote's first line.
+GITHUB_ALERT = re.compile(r"\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]", re.IGNORECASE)
+
+
+def _is_alert_marker_line_end(node: RenderTreeNode) -> bool:
+    """Whether a soft line break ends a blockquote's first line, and that line is an alert marker."""
+    inline = node.parent
+    paragraph = inline.parent
+    quote = paragraph.parent
+    if quote is None or quote.type != "blockquote" or quote.children[0] is not paragraph:
+        return False
+    first_line = []
+    for sibling in inline.children:
+        if sibling is node:
+            return GITHUB_ALERT.fullmatch("".join(first_line).strip()) is not None
+        if sibling.type != "text":
+            return False
+        first_line.append(sibling.content)
+    return False
+
+
+def _softbreak(node: RenderTreeNode, context: RenderContext) -> str:
+    if _is_alert_marker_line_end(node):
+        return "\n"
+    return DEFAULT_RENDERERS["softbreak"](node, context)
+
+
+class _GitHubAlerts:
+    """An mdformat plugin keeping GitHub alert markers on their own line, registered as "alerts".
+
+    mdformat wraps the marker and the text after it into one line, which GitHub renders as a plain
+    blockquote starting with the marker.
+    """
+
+    RENDERERS: ClassVar = {"softbreak": _softbreak}
+
+    @staticmethod
+    def update_mdit(mdit: MarkdownIt) -> None:
+        pass
+
+
+mdformat.plugins.PARSER_EXTENSIONS["alerts"] = _GitHubAlerts
 
 
 @dataclass

@@ -94,6 +94,26 @@ def test_reference_link_in_double_brackets_escaped(tmp_path: Path) -> None:
     assert path.read_text() == "See \\[[x]\\].\n\n[x]: https://example.com\n"
 
 
+@pytest.mark.parametrize("marker", ["[!WARNING]", "[!note]"])
+def test_github_alert_marker_kept_on_own_line(tmp_path: Path, marker: str) -> None:
+    path = write(tmp_path / "doc.md", f"> {marker}\n> Do not attach\n> the session file.\n")
+    markdown_format.format_file(path)
+    assert path.read_text() == f"> {marker}\n> Do not attach the session file.\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("> [!FOO]\n> Not an alert.\n", "> [!FOO] Not an alert.\n"),
+        ("> Intro\n> [!NOTE]\n> text.\n", "> Intro [!NOTE] text.\n"),
+    ],
+)
+def test_non_alert_lines_joined(tmp_path: Path, text: str, expected: str) -> None:
+    path = write(tmp_path / "doc.md", text)
+    markdown_format.format_file(path)
+    assert path.read_text() == expected
+
+
 def test_unchanged_file_not_written(tmp_path: Path) -> None:
     path = write(tmp_path / "doc.md", "Already tidy.\n")
     before = path.stat().st_mtime_ns
