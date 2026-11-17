@@ -36,9 +36,9 @@ Everything goes through one script. The current session UUID is available as `${
 Pass it as `--session-id` so the driver can locate the current session and project.
 
 ```
-python ${CLAUDE_SKILL_DIR}/scripts/history.py search [--query Q] [target] [filters] [output]
-python ${CLAUDE_SKILL_DIR}/scripts/history.py fetch  --index N [N ...] [target]
-python ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
+python3 ${CLAUDE_SKILL_DIR}/scripts/history.py search [--query Q] [target] [filters] [output]
+python3 ${CLAUDE_SKILL_DIR}/scripts/history.py fetch  --index N [N ...] [target]
+python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
 ```
 
 ### Verbs

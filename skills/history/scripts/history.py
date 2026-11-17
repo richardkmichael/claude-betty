@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 """Search and read Claude Code session transcripts.
 
 One driver with three verbs:
