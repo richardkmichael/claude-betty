@@ -65,11 +65,11 @@ does not need to walk the chain.
 ## Queries beyond the standard verbs
 
 For queries past what `history.py` covers, such as filtering by `stop_reason`, inspecting
-`logicalParentUuid` chains, or extracting `toolUseResult`, consult the bundled JSON Schema for field
-names and structure, then write a short inline snippet:
+`logicalParentUuid` chains, or extracting `toolUseResult`, look at one matching record with
+`search --json --limit 1` to see its field names, then write a short inline snippet:
 
 ```python
-python -c "
+python3 -c "
 import json
 with open('session.jsonl') as f:
     for i, line in enumerate(f):
@@ -79,5 +79,4 @@ with open('session.jsonl') as f:
 "
 ```
 
-The schema is the authoritative reference for what fields exist on each record type. Read it before
-writing custom queries.
+`references/transcript-records.md` lists the record types and fields worth searching.

@@ -104,7 +104,7 @@ Output:
   questions.
 - `--count`: print only the number of matches.
 - `--json`: print each matching record as raw JSON on one line, for fields the summary does not
-  show.
+  show. `references/transcript-records.md` describes the record shapes.
 
 ## Mapping the invocation
 
@@ -126,13 +126,9 @@ index in a `[name:index]` prefix is the one `fetch` takes, e.g. `fetch --uuid <s
 before the last `compact_boundary`, plus its parent and fork chain. Use it to recover what was
 compacted away from this conversation specifically, rather than searching the whole project.
 
-## Schema reference and compaction
+## References
 
-The bundled JSON Schema (`references/claude-code-session-transcript.schema.json`) documents every
-record type, field, and enum. Consult it to write ad-hoc queries beyond the standard verbs, for
-correct field paths, record types, and subtypes. Attachment payloads are described per subtype, as
-`attachment_<subtype>` definitions. It is a snapshot reference, not loaded at runtime, and is
-refreshed from its upstream copy with `maintenance/sync-schema.sh`.
-
-For how compaction, microcompaction, forks, and clear-context are recorded, and which content is out
-of context, see `references/compaction-internals.md`.
+- `references/transcript-records.md`: the record types and fields worth searching, for `--type`,
+  `--subtype` and `--json` queries.
+- `references/compaction-internals.md`: how compaction, microcompaction, forks, and clear-context
+  are recorded, and which content is out of context.
