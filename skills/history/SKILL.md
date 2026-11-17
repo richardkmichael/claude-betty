@@ -4,7 +4,7 @@ description: >
   Search and read past Claude Code session transcripts. Use to recall what was said or decided in an
   earlier session, find a prior discussion by topic, recover content from before a context
   compaction, pull up a specific session by name or ID, or investigate past sessions in detail by
-  filtering on record type, tool, subtype, or field. Searches conversation prose by default;
+  filtering on record type, tool, or subtype. Searches conversation prose by default;
   technical records (tool calls, results, system events) are reachable through filters. Typed as
   `/history [selector] <query>`, and usable by the model to investigate history on its own.
 ---
@@ -37,7 +37,7 @@ Pass it as `--session-id` so the driver can locate the current session and proje
 
 ```
 python3 ${CLAUDE_SKILL_DIR}/scripts/history.py search [--query Q] [target] [filters] [output]
-python3 ${CLAUDE_SKILL_DIR}/scripts/history.py fetch  --index N [N ...] [target]
+python3 ${CLAUDE_SKILL_DIR}/scripts/history.py fetch  --index N [N ...] [target] [--json]
 python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
 ```
 
@@ -97,8 +97,8 @@ Output:
 - `--width N`: characters printed per match, 400 by default, centered on the match so it is never
   cut off. `--width 0` prints each match in full.
 - `--count`: print only the number of matches.
-- `--full`: whole JSON records.
-- `--field PATH`: extract a dotted field, e.g. `message.usage`.
+- `--json`: print each matching record as raw JSON on one line, for fields the summary does not
+  show.
 
 ## Mapping the invocation
 

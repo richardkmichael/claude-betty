@@ -4,7 +4,7 @@
 One driver with three verbs:
 
   history.py search [--query Q] [target] [filters] [output]
-  history.py fetch  --index N [N ...] [target-single]
+  history.py fetch  --index N [N ...] [target-single] [--json]
   history.py find   --name X | --uuid Y
 
 Session target (search/fetch). Default for search is every session in the current
@@ -25,7 +25,7 @@ Transcripts are read from $CLAUDE_CONFIG_DIR/projects when that directory is set
 readable, else from ~/.claude/projects.
 
 search filters: --type --tool --subtype --before N --after N
-search output:  summaries (default; --limit, --width) | --full | --count | --field PATH
+search output:  summaries (default; --limit, --width) | --count | --json
 
 A search line is prefixed with the session name and record index, so a hit can be
 read in full afterward:
@@ -178,19 +178,6 @@ def get_tool_input_text(record):
             inp = b.get("input", {})
             out.append(json.dumps(inp) if isinstance(inp, dict) else str(inp))
     return " ".join(out)
-
-
-def get_field(record, path):
-    """Extract a dotted field path, with a computed `_tool_names` shortcut."""
-    if path == "_tool_names":
-        return get_tool_names(record)
-    cur = record
-    for part in path.split("."):
-        if isinstance(cur, dict):
-            cur = cur.get(part)
-        else:
-            return None
-    return cur
 
 
 def is_human_user(record):
@@ -690,15 +677,16 @@ def snippet(text, pattern_re, width):
     return text[:width] + "…"
 
 
+def record_kind(record):
+    return record.get("message", {}).get("role") or record.get("type", "?")
+
+
 def emit_match(label, idx, record, text, pattern_re, args):
-    if args.field:
-        print(f"[{label}:{idx}] {json.dumps(get_field(record, args.field))}")
-    elif args.full:
-        print(f"=== [{label}:{idx}] ===")
-        print(json.dumps(record, indent=2))
+    if args.json:
+        print(f"[{label}:{idx}] {json.dumps(record, separators=(',', ':'))}")
     else:
-        kind = record.get("message", {}).get("role") or record.get("type", "?")
-        print(f"[{label}:{idx}] {kind}: {snippet(text, pattern_re, args.width)}")
+        print(f"[{label}:{idx}] {record_kind(record)}: "
+              f"{snippet(text, pattern_re, args.width)}")
 
 
 def search_file(path, pattern_re, args, boundary=None):
@@ -834,10 +822,11 @@ def cmd_fetch(args):
     targets = resolve_targets(args, default="current")
     path = targets[0]
     lines = load_lines(path)
+    label = label_for(path)
     indices = list(dict.fromkeys(args.index))
     for idx in indices:
         if idx < 0 or idx >= len(lines):
-            note(f"Index {idx} out of range ({len(lines)} lines in {label_for(path)}).")
+            note(f"Index {idx} out of range ({len(lines)} lines in {label}).")
             continue
         raw = lines[idx].strip()
         if not raw:
@@ -846,6 +835,9 @@ def cmd_fetch(args):
             record = json.loads(raw)
         except json.JSONDecodeError:
             note(f"Index {idx}: invalid JSON.")
+            continue
+        if args.json:
+            print(f"[{label}:{idx}] {raw}")
             continue
         rtype = record.get("type", "?")
         role = record.get("message", {}).get("role", "-")
@@ -905,9 +897,9 @@ def main():
     p_search.add_argument("--after", type=int, help="only records after index N")
     p_search.add_argument("--limit", type=int,
                           help=f"cap total matches (default: {DEFAULT_LIMIT})")
-    p_search.add_argument("--full", action="store_true", help="full JSON records")
     p_search.add_argument("--count", action="store_true", help="print match count")
-    p_search.add_argument("--field", help="extract a dotted field path")
+    p_search.add_argument("--json", action="store_true",
+                          help="print each matching record as raw JSON")
     p_search.add_argument("--width", type=int, default=DEFAULT_WIDTH,
                           help="characters of each match to print, around the match "
                                f"(default: {DEFAULT_WIDTH}; 0 for all)")
@@ -917,6 +909,7 @@ def main():
     add_target(p_fetch, with_project=False)
     p_fetch.add_argument("--index", type=int, nargs="+", required=True,
                          help="0-based record indices")
+    p_fetch.add_argument("--json", action="store_true", help="print raw JSON records")
     p_fetch.set_defaults(func=cmd_fetch)
 
     p_find = sub.add_parser("find", help="resolve a session to its file path")
