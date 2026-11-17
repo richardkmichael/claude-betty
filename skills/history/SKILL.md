@@ -96,6 +96,9 @@ Output:
 - `--limit N`: the number of matches printed, 40 by default. A note says when the cap was reached.
 - `--width N`: characters printed per match, 400 by default, centered on the match so it is never
   cut off. `--width 0` prints each match in full.
+- `--context K`: also print the K conversation records (typed messages and replies) before and after
+  each match, indented, with `--` between groups. This replaces a second `fetch` call for most
+  questions.
 - `--count`: print only the number of matches.
 - `--json`: print each matching record as raw JSON on one line, for fields the summary does not
   show.
@@ -105,7 +108,7 @@ Output:
 Always pass `--session-id ${CLAUDE_SESSION_ID}`; it is omitted below for brevity.
 
 - `/history we discussed caching, what did we decide?` becomes
-  `search --query "caching"`
+  `search --query "caching" --context 2`
 - `/history git-wright-revision what about the trailer?` resolves the token with `find`, then
   `search --name git-wright-revision --query "trailer"`
 - `/history e1308f50 what about the trailer?`

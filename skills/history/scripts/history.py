@@ -25,7 +25,7 @@ Transcripts are read from $CLAUDE_CONFIG_DIR/projects when that directory is set
 readable, else from ~/.claude/projects.
 
 search filters: --type --tool --subtype --before N --after N
-search output:  summaries (default; --limit, --width) | --count | --json
+search output:  summaries (default; --limit, --width, --context K) | --count | --json
 
 A search line is prefixed with the session name and record index, so a hit can be
 read in full afterward:
@@ -35,6 +35,7 @@ read in full afterward:
 """
 
 import argparse
+import bisect
 import difflib
 import json
 import os
@@ -681,11 +682,11 @@ def record_kind(record):
     return record.get("message", {}).get("role") or record.get("type", "?")
 
 
-def emit_match(label, idx, record, text, pattern_re, args):
+def emit_match(label, idx, record, text, pattern_re, args, indent=""):
     if args.json:
-        print(f"[{label}:{idx}] {json.dumps(record, separators=(',', ':'))}")
+        print(f"{indent}[{label}:{idx}] {json.dumps(record, separators=(',', ':'))}")
     else:
-        print(f"[{label}:{idx}] {record_kind(record)}: "
+        print(f"{indent}[{label}:{idx}] {record_kind(record)}: "
               f"{snippet(text, pattern_re, args.width)}")
 
 
@@ -694,8 +695,13 @@ def search_file(path, pattern_re, args, boundary=None):
     stop = boundary
     if args.before is not None:
         stop = args.before if stop is None else min(stop, args.before)
+    records = list(iter_records(path)) if args.context else None
+    # Positions of the conversation records, for --context neighbors.
+    prose_positions = ([i for i, (_, r) in enumerate(records) if prose_text(r) is not None]
+                       if records is not None else None)
+    printed = set()
     count = 0
-    for idx, record in iter_records(path):
+    for pos, (idx, record) in enumerate(records if records is not None else iter_records(path)):
         if stop is not None and idx >= stop:
             break
         if args.after is not None and idx <= args.after:
@@ -705,12 +711,46 @@ def search_file(path, pattern_re, args, boundary=None):
             continue
         count += 1
         if not args.count:
-            emit_match(label, idx, record, text, pattern_re, args)
+            if records is None:
+                emit_match(label, idx, record, text, pattern_re, args)
+            else:
+                emit_with_context(label, records, prose_positions, pos, text,
+                                  pattern_re, args, printed)
         if args.remaining is not None:
             args.remaining -= 1
             if args.remaining <= 0:
                 break
     return count
+
+
+def emit_with_context(label, records, prose_positions, pos, text, pattern_re, args, printed):
+    """Print a match between the --context conversation records around it.
+
+    Neighbors are counted in conversation records (typed messages and replies),
+    not raw lines, and are indented so the match stands out. A neighbor already
+    printed for an earlier match is not repeated; `--` separates the groups.
+    """
+    k = args.context
+    before = prose_positions[max(0, bisect.bisect_left(prose_positions, pos) - k):
+                             bisect.bisect_left(prose_positions, pos)]
+    first_after = bisect.bisect_right(prose_positions, pos)
+    after = prose_positions[first_after:first_after + k]
+    if printed:
+        print("--")
+    for p in before:
+        if p not in printed:
+            idx, rec = records[p]
+            emit_match(label, idx, rec, prose_text(rec), None, args, indent="  ")
+            printed.add(p)
+    idx, record = records[pos]
+    if pos not in printed:
+        emit_match(label, idx, record, text, pattern_re, args)
+        printed.add(pos)
+    for p in after:
+        if p not in printed:
+            idx, rec = records[p]
+            emit_match(label, idx, rec, prose_text(rec), None, args, indent="  ")
+            printed.add(p)
 
 
 def files_matching(pattern, files):
@@ -898,6 +938,9 @@ def main():
     p_search.add_argument("--limit", type=int,
                           help=f"cap total matches (default: {DEFAULT_LIMIT})")
     p_search.add_argument("--count", action="store_true", help="print match count")
+    p_search.add_argument("--context", type=int, default=0, metavar="K",
+                          help="also print the K conversation records before and after "
+                               "each match")
     p_search.add_argument("--json", action="store_true",
                           help="print each matching record as raw JSON")
     p_search.add_argument("--width", type=int, default=DEFAULT_WIDTH,
