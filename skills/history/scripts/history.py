@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Search and read Claude Code session transcripts.
 
-One driver with three verbs:
+One driver with four verbs:
 
   history.py search [--query Q] [target] [filters] [output]
   history.py fetch  --index N [N ...] [target-single] [--json]
+  history.py list   [target] [--limit N]
   history.py find   --name X | --uuid Y
 
-Session target (search/fetch). Default for search is every session in the current
+Session target. Default for search and list is every session in the current
 project; default for fetch is the current session:
 
   --name X      session named X (matches any name it ever had via /rename)
   --uuid Y      session UUID Y (a unique prefix is accepted)
   --file P      an explicit transcript path
   --project N   every session in the project whose directory name contains N
-  --all         every session in every project (search only)
-  --current     only the current session
+  --all         every session in every project (search and list)
+  --current     only the current session (search and fetch)
 
 Names resolve current-project-first, widening to all projects on a miss; the most
 recently modified session wins a tie. The current session and project are located
@@ -43,6 +44,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 
@@ -645,7 +647,7 @@ def resolve_targets(args, default):
         return sorted((str(p) for p in Path(pdir).glob("*.jsonl")), key=_mtime, reverse=True)
     if getattr(args, "all", False):
         files = [str(p) for p in PROJECTS_ROOT.glob("*/*.jsonl")]
-        if args.query:
+        if getattr(args, "query", None):
             files = files_matching(args.query, files)
         return sorted(files, key=_mtime, reverse=True)
     if getattr(args, "current", False) or default == "current":
@@ -899,6 +901,51 @@ def cmd_fetch(args):
         print(body)
 
 
+def first_prompt(path):
+    """The first message the user typed in a session, or ''."""
+    for _, record in iter_records(path):
+        if record.get("type") == "user" and is_human_user(record):
+            return assistant_or_user_text(record) or ""
+    return ""
+
+
+def project_label(project_dir):
+    """A project directory's name without the home-directory prefix."""
+    name = Path(project_dir).name
+    home_key = _project_key(str(Path.home()))
+    return name[len(home_key) + 1:] if name.startswith(home_key + "-") else name
+
+
+def human_size(nbytes):
+    for unit in ("B", "K", "M"):
+        if nbytes < 1024:
+            return f"{nbytes:.0f}{unit}"
+        nbytes /= 1024
+    return f"{nbytes:.0f}G"
+
+
+def cmd_list(args):
+    files = resolve_targets(args, default="project")
+    across_projects = bool(args.all)
+    if not files and not (args.name or args.uuid or args.file or args.project):
+        note("Listing every project.")
+        files = sorted((str(p) for p in PROJECTS_ROOT.glob("*/*.jsonl")),
+                       key=_mtime, reverse=True)
+        across_projects = True
+    shown = files[:args.limit]
+    titles = _scan_titles(shown)
+    for path in shown:
+        stamp = datetime.fromtimestamp(_mtime(path)).strftime("%Y-%m-%d %H:%M")
+        size = human_size(Path(path).stat().st_size)
+        name = (titles.get(path) or ["-"])[-1]
+        where = f"  [{project_label(Path(path).parent)}]" if across_projects else ""
+        prompt = snippet(first_prompt(path), None, args.width)
+        print(f"{Path(path).stem[:8]}  {stamp}  {size:>5}  {name}{where}  {prompt}")
+    if len(files) > len(shown):
+        note(f"Listed the {len(shown)} most recent of {len(files)} sessions; "
+             f"pass --limit N for more.")
+
+
 def cmd_find(args):
     pdir = current_project_dir(args) or str(PROJECTS_ROOT)
     if args.uuid:
@@ -968,6 +1015,14 @@ def main():
                          help="0-based record indices")
     p_fetch.add_argument("--json", action="store_true", help="print raw JSON records")
     p_fetch.set_defaults(func=cmd_fetch)
+
+    p_list = sub.add_parser("list", help="one line per session, newest first")
+    add_target(p_list, with_current=False)
+    p_list.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
+                        help=f"cap sessions listed (default: {DEFAULT_LIMIT})")
+    p_list.add_argument("--width", type=int, default=120,
+                        help="characters of each first prompt to print (default: 120)")
+    p_list.set_defaults(func=cmd_list)
 
     p_find = sub.add_parser("find", help="resolve a session to its file path")
     p_find.add_argument("--session-id", help="current session UUID (else $CLAUDE_SESSION_ID)")

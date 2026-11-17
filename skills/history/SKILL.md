@@ -3,10 +3,10 @@ name: history
 description: >
   Search and read past Claude Code session transcripts. Use to recall what was said or decided in an
   earlier session, find a prior discussion by topic, recover content from before a context
-  compaction, pull up a specific session by name or ID, or investigate past sessions in detail by
-  filtering on record type, tool, or subtype. Searches conversation prose by default;
-  technical records (tool calls, results, system events) are reachable through filters. Typed as
-  `/history [selector] <query>`, and usable by the model to investigate history on its own.
+  compaction, pull up a specific session by name or ID, list recent sessions, or investigate past
+  sessions in detail by filtering on record type, tool, or subtype. Searches conversation prose by
+  default; technical records (tool calls, results, system events) are reachable through filters.
+  Typed as `/history [selector] <query>`, and usable by the model to investigate history on its own.
 ---
 
 # Session history
@@ -38,6 +38,7 @@ Pass it as `--session-id` so the driver can locate the current session and proje
 ```
 python3 ${CLAUDE_SKILL_DIR}/scripts/history.py search [--query Q] [target] [filters] [output]
 python3 ${CLAUDE_SKILL_DIR}/scripts/history.py fetch  --index N [N ...] [target] [--json]
+python3 ${CLAUDE_SKILL_DIR}/scripts/history.py list   [target] [--limit N]
 python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
 ```
 
@@ -50,20 +51,22 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
   about 400 characters around the match. Default target: every session in the current project.
 - `fetch`: print records by index from one session, in full. Thinking blocks are left out. Use it to
   read a long record a search line cut short, or records a query did not match.
+- `list`: one line per session, newest first: UUID prefix, last activity, size, name, and the first
+  message typed. Use it to see what sessions exist before searching.
 - `find`: resolve a selector to a transcript path, used to classify the leading `/history` token. It
   prints the path. On multiple matches it uses the most recent; on no match it suggests close names.
 
-### Targets (search and fetch)
+### Targets
 
-| flag          | meaning                                                                   |
-| ------------- | ------------------------------------------------------------------------- |
-| (none)        | search: every session in the current project (the default)                |
-| `--name X`    | the session named X (any name it ever had via /rename)                    |
-| `--uuid Y`    | the session UUID Y (a unique prefix works)                                |
-| `--file P`    | an explicit transcript path                                               |
-| `--project N` | search only: every session in the project whose directory name contains N |
-| `--all`       | search only: every session in every project, newest first                 |
-| `--current`   | only the current session                                                  |
+| flag          | meaning                                                                        |
+| ------------- | ------------------------------------------------------------------------------ |
+| (none)        | search, list: every session in the current project; fetch: the current session |
+| `--name X`    | the session named X (any name it ever had via /rename)                         |
+| `--uuid Y`    | the session UUID Y (a unique prefix works)                                     |
+| `--file P`    | an explicit transcript path                                                    |
+| `--project N` | search, list: every session in the project whose directory name contains N     |
+| `--all`       | search, list: every session in every project, newest first                     |
+| `--current`   | search, fetch: only the current session                                        |
 
 Names resolve current-project-first, widening to all projects on a miss. The most recently modified
 session wins a tie. Always pass `--session-id ${CLAUDE_SESSION_ID}` so the default project and
