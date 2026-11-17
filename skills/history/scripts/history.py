@@ -90,6 +90,7 @@ NON_HUMAN_PREFIXES = (
     "<command-name",
     "<command-message",
     "Base directory for this skill:",
+    "<task-notification",
 )
 
 
