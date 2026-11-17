@@ -518,7 +518,14 @@ def label_for(path):
 
 # --- current session / project ----------------------------------------------
 
-def current_session_file(args):
+def current_session_file(args, guess=True):
+    """The current session's transcript.
+
+    With `guess`, a session that cannot be found by ID is taken to be the most
+    recent one in the inferred current project, and a note says so. Without it,
+    the result is None: a caller that leaves the current session out of a search
+    must not leave out a different session instead.
+    """
     if args.file:
         return args.file
     sid = getattr(args, "session_id", None) or os.environ.get("CLAUDE_SESSION_ID")
@@ -526,11 +533,15 @@ def current_session_file(args):
         hits = list(PROJECTS_ROOT.glob(f"*/{sid}.jsonl"))
         if hits:
             return str(hits[0])
-    # Fall back to the most recent session in the inferred current project.
+    if not guess:
+        return None
     pdir = current_project_dir(args)
     if pdir:
         files = sorted(Path(pdir).glob("*.jsonl"), key=_mtime, reverse=True)
         if files:
+            if sid:
+                note(f"Session {sid} not found under {PROJECTS_ROOT}; using the most "
+                     f"recent session in the current project ({label_for(files[0])}).")
             return str(files[0])
     return None
 
@@ -633,10 +644,12 @@ def resolve_targets(args, default):
         if not cf:
             fail("Cannot locate the current session (pass --session-id or --file).", code=2)
         return [cf]
-    # default == "project": every session in the current project
+    # default == "project": every session in the current project. Without one,
+    # the result is empty and the caller's search widens to every project.
     pdir = current_project_dir(args)
     if not pdir:
-        fail("Cannot locate the current project (pass --session-id or --file).", code=2)
+        note("Cannot locate the current project (pass --session-id or --file).")
+        return []
     return sorted((str(p) for p in Path(pdir).glob("*.jsonl")), key=_mtime, reverse=True)
 
 
