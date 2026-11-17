@@ -129,30 +129,43 @@ def extract_text(content):
 
 
 def extract_full(content):
-    """Full content for `fetch`: text verbatim, other blocks tagged with ids."""
+    """Message content for `fetch`: text verbatim, tool blocks tagged with ids.
+
+    Thinking blocks are left out; `fetch --json` shows them.
+    """
     if isinstance(content, str):
         return content
-    if isinstance(content, list):
-        parts = []
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            btype = block.get("type", "")
-            if btype == "text":
-                parts.append(block.get("text", ""))
-            elif btype == "tool_use":
-                parts.append(f"(tool_use name={block.get('name', '?')} "
-                             f"input={json.dumps(block.get('input', {}))[:2000]})")
-            elif btype == "tool_result":
-                body = block.get("content")
-                parts.append(f"(tool_result id={block.get('tool_use_id', '?')}): "
-                             f"{extract_text(body)}")
-            elif btype == "thinking":
-                parts.append(f"(thinking) {block.get('thinking', '')}")
-            else:
-                parts.append(f"({btype})")
-        return "\n".join(parts)
-    return f"(content type: {type(content).__name__})"
+    parts = []
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type", "")
+        if btype == "text":
+            parts.append(block.get("text", ""))
+        elif btype == "tool_use":
+            parts.append(f"(tool_use name={block.get('name', '?')} "
+                         f"input={json.dumps(block.get('input', {}))[:2000]})")
+        elif btype == "tool_result":
+            body = block.get("content")
+            parts.append(f"(tool_result id={block.get('tool_use_id', '?')}): "
+                         f"{extract_text(body)}")
+        elif btype != "thinking":
+            parts.append(f"({btype})")
+    return "\n".join(parts)
+
+
+def render_record(record):
+    """Readable body of any record for `fetch`."""
+    message = record.get("message")
+    if isinstance(message, dict) and "content" in message:
+        return extract_full(message["content"])
+    attachment = record.get("attachment")
+    if isinstance(attachment, dict):
+        return f"(attachment {attachment.get('type', '?')})"
+    if isinstance(record.get("content"), str):
+        return record["content"]
+    subtype = record.get("subtype")
+    return f"({record.get('type', '?')}{' ' + subtype if subtype else ''})"
 
 
 def get_content(record):
@@ -879,10 +892,11 @@ def cmd_fetch(args):
         if args.json:
             print(f"[{label}:{idx}] {raw}")
             continue
-        rtype = record.get("type", "?")
-        role = record.get("message", {}).get("role", "-")
-        print(f"=== [{label_for(path)}:{idx}] type={rtype} role={role} ===")
-        print(extract_full(get_content(record)))
+        body = render_record(record)
+        if not body.strip():
+            continue  # e.g. an assistant record holding only a thinking block
+        print(f"=== [{label}:{idx}] {record_kind(record)} ===")
+        print(body)
 
 
 def cmd_find(args):
@@ -948,7 +962,7 @@ def main():
                                f"(default: {DEFAULT_WIDTH}; 0 for all)")
     p_search.set_defaults(func=cmd_search)
 
-    p_fetch = sub.add_parser("fetch", help="print full content of records by index")
+    p_fetch = sub.add_parser("fetch", help="print records by index")
     add_target(p_fetch, with_project=False)
     p_fetch.add_argument("--index", type=int, nargs="+", required=True,
                          help="0-based record indices")

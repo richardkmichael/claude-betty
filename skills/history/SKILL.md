@@ -48,8 +48,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
   other technical records, which you reach with `--type`, `--tool`, or `--subtype`. Prints one line
   per match, prefixed with the session name and record index as `[<name>:<index>] <role>:`, then
   about 400 characters around the match. Default target: every session in the current project.
-- `fetch`: print records by index from one session, in full. Use it to read a long record a search
-  line cut short, or records a query did not match.
+- `fetch`: print records by index from one session, in full. Thinking blocks are left out. Use it to
+  read a long record a search line cut short, or records a query did not match.
 - `find`: resolve a selector to a transcript path, used to classify the leading `/history` token. It
   prints the path. On multiple matches it uses the most recent; on no match it suggests close names.
 
