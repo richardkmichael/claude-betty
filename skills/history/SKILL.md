@@ -73,6 +73,9 @@ out-of-context content, so the message that triggered the search is not echoed b
 project yields no match, the search widens to every project automatically, newest first and capped,
 so a forgotten session is found without naming it.
 
+Transcripts are read from `$CLAUDE_CONFIG_DIR/projects` when that is set and readable, else from
+`~/.claude/projects`.
+
 ### Filters and output (search)
 
 Filters: `--type` (user, assistant, system, ...), `--tool NAME` (`*` for any), `--subtype`,

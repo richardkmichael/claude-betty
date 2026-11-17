@@ -20,6 +20,9 @@ Names resolve current-project-first, widening to all projects on a miss; the mos
 recently modified session wins a tie. The current session and project are located
 from --session-id (the current session UUID) when given, else inferred from $PWD.
 
+Transcripts are read from $CLAUDE_CONFIG_DIR/projects when that directory is set and
+readable, else from ~/.claude/projects.
+
 search filters: --type --tool --subtype --before N --after N --limit N
 search output:  summaries (default) | --full | --count | --field PATH
 
@@ -40,7 +43,26 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROJECTS_ROOT = Path(os.path.expanduser("~/.claude/projects"))
+
+def _projects_root():
+    """Where Claude Code keeps session transcripts.
+
+    Claude Code writes them under $CLAUDE_CONFIG_DIR when it is set. A sandboxed
+    shell may be refused that directory, so an unreadable one falls back to the
+    default location rather than finding nothing.
+    """
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config_dir:
+        candidate = Path(config_dir).expanduser() / "projects"
+        try:
+            next(os.scandir(candidate), None)
+            return candidate
+        except OSError:
+            pass
+    return Path.home() / ".claude" / "projects"
+
+
+PROJECTS_ROOT = _projects_root()
 
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
