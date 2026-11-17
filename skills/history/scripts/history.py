@@ -14,6 +14,7 @@ project; default for fetch is the current session:
   --uuid Y      session UUID Y (a unique prefix is accepted)
   --file P      an explicit transcript path
   --project N   every session in the project whose directory name contains N
+  --all         every session in every project (search only)
   --current     only the current session
 
 Names resolve current-project-first, widening to all projects on a miss; the most
@@ -639,6 +640,11 @@ def resolve_targets(args, default):
         if not pdir:
             fail(f"No project directory matching {args.project!r}.", code=1)
         return sorted((str(p) for p in Path(pdir).glob("*.jsonl")), key=_mtime, reverse=True)
+    if getattr(args, "all", False):
+        files = [str(p) for p in PROJECTS_ROOT.glob("*/*.jsonl")]
+        if args.query:
+            files = files_matching(args.query, files)
+        return sorted(files, key=_mtime, reverse=True)
     if getattr(args, "current", False) or default == "current":
         cf = current_session_file(args)
         if not cf:
@@ -786,7 +792,7 @@ def cmd_search(args):
     args._prose = not (args.type or args.tool or args.subtype)
     args.remaining = args.limit
     explicit = bool(args.name or args.uuid or args.file
-                    or getattr(args, "project", None) or args.current)
+                    or getattr(args, "project", None) or args.all or args.current)
 
     # Explicit current-session recovery: out-of-context content plus the chain.
     if args.current and not (args.name or args.uuid or args.file):
@@ -801,9 +807,19 @@ def cmd_search(args):
 
     targets = resolve_targets(args, default="project")
     current_file = None
-    if not explicit:
-        cf = current_session_file(args)
+    if not explicit or args.all:
+        cf = current_session_file(args, guess=False)
         current_file = str(Path(cf).resolve()) if cf else None
+
+    if args.all:
+        if args.limit is None:
+            args.remaining = WIDEN_CAP
+        total = search_paths(targets, pattern_re, args, current_file)
+        if args.limit is None and total >= WIDEN_CAP:
+            note(f"Showing the first {WIDEN_CAP}; narrow the query or name a project or session.")
+        finish_search(total, args)
+        return
+
     total = search_paths(targets, pattern_re, args, current_file)
 
     # A bare current-project search that finds nothing widens to every project,
@@ -871,6 +887,8 @@ def add_target(parser, with_project=True, with_current=True):
     parser.add_argument("--file", help="explicit transcript path")
     if with_project:
         parser.add_argument("--project", help="every session in the matching project dir")
+        parser.add_argument("--all", action="store_true",
+                            help="every session in every project, newest first")
     if with_current:
         parser.add_argument("--current", action="store_true",
                             help="only the current session (out-of-context content)")

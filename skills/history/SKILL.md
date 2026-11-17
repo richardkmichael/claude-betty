@@ -62,6 +62,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
 | `--uuid Y`    | the session UUID Y (a unique prefix works)                                |
 | `--file P`    | an explicit transcript path                                               |
 | `--project N` | search only: every session in the project whose directory name contains N |
+| `--all`       | search only: every session in every project, newest first                 |
 | `--current`   | only the current session                                                  |
 
 Names resolve current-project-first, widening to all projects on a miss. The most recently modified
@@ -72,6 +73,10 @@ A bare search (no target) searches the current project. The current session cont
 out-of-context content, so the message that triggered the search is not echoed back. If the current
 project yields no match, the search widens to every project automatically, newest first and capped,
 so a forgotten session is found without naming it.
+
+The automatic widening happens only on zero matches. A common word can match unrelated records in
+the current project and hide the session that holds the answer, which may belong to another project.
+When the matches do not answer the question, repeat the search with `--all`.
 
 Transcripts are read from `$CLAUDE_CONFIG_DIR/projects` when that is set and readable, else from
 `~/.claude/projects`.
