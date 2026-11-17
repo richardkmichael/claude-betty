@@ -46,10 +46,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/history.py find   --name X | --uuid Y
 - `search`: find records matching a query and/or filters. By default it searches the conversation
   prose: your messages and the assistant's text responses. It skips tool calls, tool results, and
   other technical records, which you reach with `--type`, `--tool`, or `--subtype`. Prints one line
-  per match, prefixed with the session name and record index as `[<name>:<index>] <role>:`, then the
-  full content, not truncated. Default target: every session in the current project.
-- `fetch`: print records by index from one session. Use it to read the records around a hit for
-  context, or records that a query did not match. Indices come from a `search` line.
+  per match, prefixed with the session name and record index as `[<name>:<index>] <role>:`, then
+  about 400 characters around the match. Default target: every session in the current project.
+- `fetch`: print records by index from one session, in full. Use it to read a long record a search
+  line cut short, or records a query did not match.
 - `find`: resolve a selector to a transcript path, used to classify the leading `/history` token. It
   prints the path. On multiple matches it uses the most recent; on no match it suggests close names.
 
@@ -71,8 +71,7 @@ session wins a tie. Always pass `--session-id ${CLAUDE_SESSION_ID}` so the defau
 
 A bare search (no target) searches the current project. The current session contributes only its
 out-of-context content, so the message that triggered the search is not echoed back. If the current
-project yields no match, the search widens to every project automatically, newest first and capped,
-so a forgotten session is found without naming it.
+project yields no match, the search widens to every project automatically, newest first.
 
 The automatic widening happens only on zero matches. A common word can match unrelated records in
 the current project and hide the session that holds the answer, which may belong to another project.
@@ -81,34 +80,39 @@ When the matches do not answer the question, repeat the search with `--all`.
 Transcripts are read from `$CLAUDE_CONFIG_DIR/projects` when that is set and readable, else from
 `~/.claude/projects`.
 
-### Filters and output (search)
+### Queries, filters and output (search)
 
-Filters: `--type` (user, assistant, system, ...), `--tool NAME` (`*` for any), `--subtype`,
-`--before N`, `--after N`, `--limit N`. Any of `--type`, `--tool`, or `--subtype` switches off the
-prose default and searches that record category, so technical records are searched on demand.
+`--query` is a case-insensitive regular expression. Search several words or phrasings in one call
+with alternation, `--query 'rename|new name|call it'`, rather than one call per word.
 
-Output: summaries (default), `--full` (whole JSON records), `--count`, `--field PATH` (extract a
-dotted field, e.g. `message.usage`). `--width N` truncates each match to N characters, centered on
-the match so it is never hidden; the default is full content.
+Filters: `--type` (user, assistant, system, ...), `--tool NAME` (`*` for any), `--subtype` (a system
+subtype or an attachment type), `--before N`, `--after N`. Any of `--type`, `--tool`, or `--subtype`
+switches off the prose default and searches that record category, so technical records are searched
+on demand. `search --type user` with no query lists the human-typed messages; tool results, slash
+commands, task notifications, and continuation notices are filtered out.
 
-`search --type user` with no query lists the human-typed messages. Tool results, slash commands, and
-continuation notices are filtered out.
+Output:
+
+- `--limit N`: the number of matches printed, 40 by default. A note says when the cap was reached.
+- `--width N`: characters printed per match, 400 by default, centered on the match so it is never
+  cut off. `--width 0` prints each match in full.
+- `--count`: print only the number of matches.
+- `--full`: whole JSON records.
+- `--field PATH`: extract a dotted field, e.g. `message.usage`.
 
 ## Mapping the invocation
 
 Always pass `--session-id ${CLAUDE_SESSION_ID}`; it is omitted below for brevity.
 
-- `/history we discussed caching, what did we decide?`
-  becomes `search --query "we discussed caching, what did we decide?"`
-- `/history git-wright-revision what about the trailer?`
-  resolves the token with `find`, then
-  `search --name git-wright-revision --query "what about the trailer?"`
+- `/history we discussed caching, what did we decide?` becomes
+  `search --query "caching"`
+- `/history git-wright-revision what about the trailer?` resolves the token with `find`, then
+  `search --name git-wright-revision --query "trailer"`
 - `/history e1308f50 what about the trailer?`
   is the same, with `--uuid e1308f50` instead of `--name`.
 
-A search line already shows the matched record in full. To see its neighbors for context, pass the
-index and the ones around it to `fetch`, e.g. `fetch --uuid <session> --index 90 91 92`. Indices are
-0-based; the index in a `[name:index]` prefix is the one `fetch` takes.
+Search for the distinctive words of the question, not the whole sentence. Indices are 0-based; the
+index in a `[name:index]` prefix is the one `fetch` takes, e.g. `fetch --uuid <session> --index 90`.
 
 ## Current-session recovery
 

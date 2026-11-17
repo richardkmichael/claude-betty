@@ -24,14 +24,14 @@ from --session-id (the current session UUID) when given, else inferred from $PWD
 Transcripts are read from $CLAUDE_CONFIG_DIR/projects when that directory is set and
 readable, else from ~/.claude/projects.
 
-search filters: --type --tool --subtype --before N --after N --limit N
-search output:  summaries (default) | --full | --count | --field PATH
+search filters: --type --tool --subtype --before N --after N
+search output:  summaries (default; --limit, --width) | --full | --count | --field PATH
 
 A search line is prefixed with the session name and record index, so a hit can be
-read in context afterward:
+read in full afterward:
 
   [git-wright-revision:91] assistant: ...the attribution trailer...
-  history.py fetch --uuid e1308f50 --index 90 91 92
+  history.py fetch --uuid e1308f50 --index 91
 """
 
 import argparse
@@ -79,7 +79,8 @@ BASE36_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 TITLE_MARKER = '"type":"custom-title"'
 _SCAN_BATCH = 800
-WIDEN_CAP = 30  # default match cap when a search auto-widens to all projects
+DEFAULT_LIMIT = 40  # matches a search prints unless --limit says otherwise
+DEFAULT_WIDTH = 400  # characters of each match a search prints; --width 0 prints all
 
 # Leading text marking a non-human user record (for `search --type user`).
 NON_HUMAN_PREFIXES = (
@@ -674,9 +675,9 @@ def fail(msg, code=1):
 # --- verbs ------------------------------------------------------------------
 
 def snippet(text, pattern_re, width):
-    """One-line content for a match. Full text unless --width is set, in which
-    case a window of `width` chars centered on the match (so the match is never
-    truncated away); the head is used when there is no query."""
+    """One-line content for a match: a window of `width` chars around the match,
+    so the match is never truncated away, or the head when nothing matches.
+    A width of 0 keeps the full text."""
     text = text.replace("\n", " ")
     if not width or width <= 0 or len(text) <= width:
         return text
@@ -717,7 +718,7 @@ def search_file(path, pattern_re, args, boundary=None):
         count += 1
         if not args.count:
             emit_match(label, idx, record, text, pattern_re, args)
-        if args.limit is not None and args.remaining is not None:
+        if args.remaining is not None:
             args.remaining -= 1
             if args.remaining <= 0:
                 break
@@ -786,12 +787,18 @@ def finish_search(total, args):
         print(total)
     elif total == 0:
         note("No matches found.")
+    elif args.limit is None and total >= DEFAULT_LIMIT:
+        note(f"Stopped at {DEFAULT_LIMIT} matches. Narrow the query or target, "
+             f"or pass --limit N for more.")
 
 
 def cmd_search(args):
     pattern_re = re.compile(args.query, re.IGNORECASE) if args.query else None
     args._prose = not (args.type or args.tool or args.subtype)
-    args.remaining = args.limit
+    if args.limit is not None:
+        args.remaining = args.limit
+    else:
+        args.remaining = None if args.count else DEFAULT_LIMIT
     explicit = bool(args.name or args.uuid or args.file
                     or getattr(args, "project", None) or args.all or args.current)
 
@@ -812,26 +819,13 @@ def cmd_search(args):
         cf = current_session_file(args, guess=False)
         current_file = str(Path(cf).resolve()) if cf else None
 
-    if args.all:
-        if args.limit is None:
-            args.remaining = WIDEN_CAP
-        total = search_paths(targets, pattern_re, args, current_file)
-        if args.limit is None and total >= WIDEN_CAP:
-            note(f"Showing the first {WIDEN_CAP}; narrow the query or name a project or session.")
-        finish_search(total, args)
-        return
-
     total = search_paths(targets, pattern_re, args, current_file)
 
     # A bare current-project search that finds nothing widens to every project,
     # so a forgotten session is still found without naming it.
     if total == 0 and not explicit:
         note("No matches in the current project; widening to all projects.")
-        if args.limit is None:
-            args.remaining = WIDEN_CAP
         total = search_paths(all_project_files(args), pattern_re, args, current_file)
-        if args.limit is None and total >= WIDEN_CAP:
-            note(f"Showing the first {WIDEN_CAP}; narrow the query or name a project or session.")
 
     finish_search(total, args)
 
@@ -909,13 +903,14 @@ def main():
     p_search.add_argument("--subtype", help="system subtype or attachment type")
     p_search.add_argument("--before", type=int, help="only records before index N")
     p_search.add_argument("--after", type=int, help="only records after index N")
-    p_search.add_argument("--limit", type=int, help="cap total matches")
+    p_search.add_argument("--limit", type=int,
+                          help=f"cap total matches (default: {DEFAULT_LIMIT})")
     p_search.add_argument("--full", action="store_true", help="full JSON records")
     p_search.add_argument("--count", action="store_true", help="print match count")
     p_search.add_argument("--field", help="extract a dotted field path")
-    p_search.add_argument("--width", type=int, default=0,
-                          help="truncate each match to N chars, centered on the match "
-                               "(default: full content)")
+    p_search.add_argument("--width", type=int, default=DEFAULT_WIDTH,
+                          help="characters of each match to print, around the match "
+                               f"(default: {DEFAULT_WIDTH}; 0 for all)")
     p_search.set_defaults(func=cmd_search)
 
     p_fetch = sub.add_parser("fetch", help="print full content of records by index")
