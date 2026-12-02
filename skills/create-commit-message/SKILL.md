@@ -170,6 +170,11 @@ Return the finished message. Include the trailers the project's convention
 calls for. The invoking agent may append trailers of its own, so don't add
 trailers the convention doesn't call for.
 
+Settle every fact the message states before returning it. A claim that git can confirm, such as
+which commit introduced a line or whether a commit is on the target branch, is checked with git, not
+handed back to the user as something to verify. When a fact cannot be settled, say what the message
+assumes and propose the change that would follow if the assumption is wrong.
+
 ## Examples
 
 Adapted from real commits in PostgreSQL, Git, and the Linux kernel, rewritten to
