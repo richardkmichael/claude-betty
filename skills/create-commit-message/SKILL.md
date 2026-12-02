@@ -100,10 +100,11 @@ Leave out alternatives that were considered and rejected, and the path that led
 to the change. The message describes the change as it stands; that history
 belongs in the pull request description.
 
-Write the body in the imperative mood, as an instruction to the codebase: "Make
-the parser accept empty input", not "I made" or "This patch makes". When the
-body breaks into distinct points, use one bullet per point, each stating the
-change and its reason together.
+Write the body in the imperative mood, as an instruction to the codebase: "Make the parser accept
+empty input", not "I made" or "This patch makes". When the body breaks into distinct points, use one
+bullet per point, each stating the change and its reason together. Facts a reader looks up rather
+than reads through, such as new parameters, defaults, limits and changes in behavior, also go in
+bullets, after the prose that states the problem.
 
 Keep it self-contained: summarize the relevant points of a discussion rather
 than linking to a thread or issue that may rot.
