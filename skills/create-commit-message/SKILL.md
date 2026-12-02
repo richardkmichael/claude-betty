@@ -29,6 +29,10 @@ there. If the change is plainly two unrelated concerns, say so rather than
 writing a message that papers over the mix. That is a sign the commit should be
 split, not that the message should stretch to cover it.
 
+For a bug fix, look past the diff at what reaches the changed code: its callers, and the defaults
+and config values that pass through it. Who is affected, and how, is often the most useful fact the
+message can carry, and the diff alone does not show it.
+
 ## 2. Match the project's convention
 
 Take the format from these sources, in this order:
