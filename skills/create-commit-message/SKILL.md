@@ -106,6 +106,12 @@ bullet per point, each stating the change and its reason together. Facts a reade
 than reads through, such as new parameters, defaults, limits and changes in behavior, also go in
 bullets, after the prose that states the problem.
 
+State every break for existing users in the body: a renamed or removed flag, option or endpoint, a
+changed default, or output that changes shape. Say who breaks and what they must change. When the
+reason for the change is unknown, flag the missing reason to the user, but still state the break: a
+known consequence stays in the message even when its cause does not. Use the project's marker where
+it has one, such as `!` and a `BREAKING CHANGE:` footer under Conventional Commits.
+
 Keep it self-contained: summarize the relevant points of a discussion rather
 than linking to a thread or issue that may rot.
 
