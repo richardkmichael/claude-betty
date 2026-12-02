@@ -123,12 +123,20 @@ for it. If the convention requires an ID and none can be found, tell the user. A
 replace the explanation: still summarize the relevant points of the ticket or discussion in the
 body, because the link may rot and a reader of `git log` may not have access to the tracker.
 
-Do not cite commits by hash, with one exception. A fix for a defect that a
-commit already on the target branch introduced names that commit, in the
-project's form where it has one (the kernel's `Fixes:` trailer), otherwise as
-`abbreviated-hash (subject, date)`, e.g.
-`f86a374 (pack-bitmap.c: fix a memleak, 2015-03-30)`. That commit has shipped,
-so its hash is stable, and the citation tells a reader where the bug came from.
+Do not cite commits by hash, with one exception: a fix for a regression, where a commit already on
+the target branch broke behavior that worked before. That commit has shipped, so its hash is stable,
+and the citation tells a reader where the bug came from. Cite it when the user or the context names
+the change that broke things, or when a quick `git log -S` or `git blame` finds it. A bug that has
+been there since the code was written needs no citation, so do not search the history on every fix.
+
+Cite it in the project's form where it has one (the kernel's `Fixes:` trailer), otherwise as
+`abbreviated-hash (subject, date)`, e.g. `f86a374 (pack-bitmap.c: fix a memleak, 2015-03-30)`. Take
+the citation from git's output rather than typing it, and check that it is the commit that
+introduced the bug:
+
+```bash
+git show -s --format='%h (%s, %as)' <sha>
+```
 
 Never cite a commit on the same branch. Each commit on a branch is an atomic
 unit that explains itself, and the branch reads in order, one commit after
