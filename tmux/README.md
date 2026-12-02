@@ -40,6 +40,18 @@ A notification has four parts:
 `notify-send` has no subtitle, so on Linux the subtitle is the first line of the body. On macOS, a
 newer notification from a pane replaces the older one.
 
+A notification is only useful until you have seen it. On macOS, the watcher withdraws it from
+Notification Center when any of these happens:
+
+- A tmux client showing the pane receives input, such as a keypress or a mouse click, after the
+  notification arrived. Switching to the pane with a key binding counts. Only looking at a pane
+  that is already on screen does not.
+- The time limit passes: 5 minutes by default.
+- Claude Code exits.
+
+On Linux, `notify-send` cannot withdraw a notification. The watcher asks the notification server to
+expire it after the time limit instead, which some servers ignore.
+
 ## Requirements
 
 - tmux
@@ -125,6 +137,7 @@ Environment variables read by `start-notification-watcher.sh`, from Claude Code'
 | `TMUX_CLAUDE_NOTIFY_SUBTITLE` | The subtitle, as a tmux format                            |
 | `TMUX_CLAUDE_NOTIFY_ICON`     | The icon, for `notify-send` only                          |
 | `TMUX_CLAUDE_NOTIFY_SOUND`    | The sound, on macOS only                                  |
+| `TMUX_CLAUDE_NOTIFY_EXPIRE`   | The time limit in seconds, or `0` for none                |
 
 The default notifier on macOS is `claude-notifier.app` in `~/Applications`, else
 `terminal-notifier`, and `notify-send` elsewhere.

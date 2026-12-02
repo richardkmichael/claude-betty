@@ -15,6 +15,12 @@ window and pane), and clicking the notification switches tmux to the pane.
 A copy of the output arrives whether or not the pane is visible, so notifications from panes in
 other windows and sessions arrive too.
 
+The watcher withdraws its notification once it is stale: after --expire-after seconds, or once a
+tmux client showing the pane receives input, such as a keypress or a click, after the
+notification was posted.  It also withdraws it when it exits.  Withdrawing needs
+terminal-notifier.  notify-send can only ask the notification server to expire the notification
+after --expire-after seconds, which some servers ignore.
+
 With --exit-with, the watcher closes the pane's pipe when that process (Claude Code) exits, for
 any reason, including a crash.  tmux then closes the watcher's stdin, and the watcher exits.
 
@@ -27,6 +33,7 @@ import argparse
 import os
 import select
 import shlex
+import signal
 import subprocess
 import threading
 import time
@@ -49,6 +56,15 @@ DEFAULT_SUBTITLE_FORMAT = "#{b:pane_current_path} · #{session_name}:#{window_in
 
 # terminal-notifier's name for macOS's default notification sound.
 DEFAULT_SOUND = "default"
+
+# How long a notification stays before it is withdrawn, in seconds.
+DEFAULT_EXPIRE_AFTER = 300
+
+# How long, in seconds, to wait for terminal-notifier to deliver a notification.
+DELIVERY_TIMEOUT = 5
+
+# How often, in seconds, the watcher checks whether its notification is stale.
+STALE_CHECK_INTERVAL = 2.0
 
 # The pane option recording which Claude Code process the pane's watcher belongs to.
 OWNER_OPTION = "@claude_notifications_pid"
@@ -277,6 +293,27 @@ class Pane:
         )
         return result.stdout.strip() if result.returncode == 0 else ""
 
+    def received_input_since(self, when: float) -> bool:
+        """Report whether a tmux client showing the pane has received input since when.
+
+        tmux records each client's last input in whole seconds, so input during the second that
+        holds when is not counted.
+        """
+        result = subprocess.run(
+            self.tmux_command("list-clients", "-F", "#{client_activity} #{pane_id}"),
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if result.returncode != 0:
+            return False
+        for line in result.stdout.splitlines():
+            activity, _, pane_id = line.partition(" ")
+            if pane_id == self.pane_id and activity.isdigit() and int(activity) > when:
+                return True
+        return False
+
     def jump_command(self) -> str:
         """Return a shell command that switches the most recent tmux client to the pane."""
         tmux = shlex.join(self.tmux_command())
@@ -318,7 +355,22 @@ class TerminalNotifier:
             command += ["-activate", self.activate]
         if self.sound:
             command += ["-sound", self.sound]
-        _start_detached(command)
+        # Wait for delivery, so a withdrawal that follows cannot run before it.  The first
+        # notification waits for the user to allow notifications, so the wait is limited.
+        process = _start_detached(command)
+        try:
+            process.wait(timeout=DELIVERY_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def withdraw(self, group: str) -> None:
+        subprocess.run(
+            [self.executable, "-remove", group],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
 
 
 class NotifySend:
@@ -326,12 +378,14 @@ class NotifySend:
 
     notify-send has no subtitle, so the subtitle becomes the first line of the body.  A click runs
     on_click only if notify-send supports `--action` and `--wait` (libnotify 0.7.10 and later),
-    and the watcher is still running.
+    and the watcher is still running.  A notification cannot be withdrawn, so the notification
+    server is asked to expire it after expire_after seconds instead.
     """
 
-    def __init__(self, executable: str, icon: str | None) -> None:
+    def __init__(self, executable: str, icon: str | None, expire_after: int) -> None:
         self.executable = executable
         self.icon = icon
+        self.expire_after = expire_after
 
     def post(self, notification: Notification, subtitle: str, group: str, on_click: str) -> None:
         body = f"{subtitle}\n{notification.body}" if subtitle else notification.body
@@ -339,6 +393,8 @@ class NotifySend:
         command += ["--wait"]
         if self.icon:
             command += [f"--icon={self.icon}"]
+        if self.expire_after:
+            command += [f"--expire-time={self.expire_after * 1000}"]
         command += [notification.title, body]
         threading.Thread(target=self._wait_for_click, args=(command, on_click), daemon=True).start()
 
@@ -348,15 +404,85 @@ class NotifySend:
         if result.stdout.strip() == "default":
             _start_detached(["/bin/sh", "-c", on_click])
 
+    def withdraw(self, group: str) -> None:
+        pass
 
-def notifier_for(executable: str, activate: str | None, icon: str | None, sound: str):
+
+def notifier_for(
+    executable: str, activate: str | None, icon: str | None, sound: str, expire_after: int
+):
     if os.path.basename(executable) == "notify-send":
-        return NotifySend(executable, icon)
+        return NotifySend(executable, icon, expire_after)
     return TerminalNotifier(executable, activate, sound)
 
 
-def _start_detached(command: list[str]) -> None:
-    subprocess.Popen(
+class PaneNotifications:
+    """Posts the pane's notifications, and withdraws the latest one once it is stale.
+
+    A notification is stale expire_after seconds after it was posted (never, if expire_after is
+    0), or once a tmux client showing the pane receives input.  Posting one replaces the one
+    before, because every notification from the pane has the same group.
+    """
+
+    def __init__(
+        self,
+        pane: Pane,
+        notifier,
+        expire_after: int,
+        check_interval: float = STALE_CHECK_INTERVAL,
+    ) -> None:
+        self._pane = pane
+        self._notifier = notifier
+        self._expire_after = expire_after
+        self._check_interval = check_interval
+        self._group = f"claude-code-{pane.pane_id}"
+        self._condition = threading.Condition()
+        # When the notification still showing was posted, or None when none is.
+        self._posted_at: float | None = None
+
+    def post(self, notification: Notification, subtitle: str) -> None:
+        with self._condition:
+            self._notifier.post(notification, subtitle, self._group, self._pane.jump_command())
+            self._posted_at = time.time()
+            self._condition.notify()
+
+    def withdraw(self) -> None:
+        """Withdraw the notification still showing, if there is one."""
+        self._withdraw_if_posted_at(None)
+
+    def withdraw_when_stale(self) -> None:
+        """Withdraw each notification once it is stale.  Runs until the process exits."""
+        while True:
+            with self._condition:
+                while self._posted_at is None:
+                    self._condition.wait()
+                posted_at = self._posted_at
+            time.sleep(self._check_interval)
+            if self._is_stale(posted_at):
+                self._withdraw_if_posted_at(posted_at)
+
+    def _is_stale(self, posted_at: float) -> bool:
+        if self._expire_after and time.time() - posted_at >= self._expire_after:
+            return True
+        return self._pane.received_input_since(posted_at)
+
+    def _withdraw_if_posted_at(self, posted_at: float | None) -> None:
+        """Withdraw the notification, unless a newer one has been posted since posted_at.
+
+        With posted_at None, withdraw whichever notification is showing.  The lock is held while
+        the notifier withdraws, so a notification posted meanwhile is never the one withdrawn.
+        """
+        with self._condition:
+            if self._posted_at is None:
+                return
+            if posted_at is not None and self._posted_at != posted_at:
+                return
+            self._posted_at = None
+            self._notifier.withdraw(self._group)
+
+
+def _start_detached(command: list[str]) -> subprocess.Popen:
+    return subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -393,6 +519,14 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"macOS: the sound to play, or '' for none (default: {DEFAULT_SOUND!r})",
     )
     parser.add_argument(
+        "--expire-after",
+        type=int,
+        default=DEFAULT_EXPIRE_AFTER,
+        metavar="SECONDS",
+        help="withdraw a notification after SECONDS, or never with 0"
+        f" (default: {DEFAULT_EXPIRE_AFTER})",
+    )
+    parser.add_argument(
         "--subtitle-format",
         default=DEFAULT_SUBTITLE_FORMAT,
         help=f"tmux format for the subtitle (default: {DEFAULT_SUBTITLE_FORMAT!r})",
@@ -404,23 +538,34 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parse_arguments(argv)
     pane = Pane(arguments.pane, arguments.socket, arguments.tmux)
     notifier = notifier_for(
-        arguments.notifier, arguments.activate, arguments.icon, arguments.sound
+        arguments.notifier,
+        arguments.activate,
+        arguments.icon,
+        arguments.sound,
+        arguments.expire_after,
     )
+    notifications = PaneNotifications(pane, notifier, arguments.expire_after)
+    threading.Thread(target=notifications.withdraw_when_stale, daemon=True).start()
     if arguments.exit_with is not None:
         threading.Thread(
             target=close_pipe_when_exited, args=(pane, arguments.exit_with), daemon=True
         ).start()
+    # Exit through the `finally` below when the tmux server or a user ends the watcher.
+    for signal_number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signal_number, _exit_on_signal)
     scanner = Scanner()
-    while chunk := os.read(0, READ_SIZE):
-        for notification in scanner.feed(chunk):
-            notifier.post(
-                notification,
-                subtitle=pane.describe(arguments.subtitle_format),
-                # A newer notification from the same pane replaces the older one.
-                group=f"claude-code-{pane.pane_id}",
-                on_click=pane.jump_command(),
-            )
+    try:
+        while chunk := os.read(0, READ_SIZE):
+            for notification in scanner.feed(chunk):
+                notifications.post(notification, pane.describe(arguments.subtitle_format))
+    finally:
+        # Once Claude Code has exited, its notification is stale.
+        notifications.withdraw()
     return 0
+
+
+def _exit_on_signal(signal_number: int, frame) -> None:
+    raise SystemExit(128 + signal_number)
 
 
 if __name__ == "__main__":

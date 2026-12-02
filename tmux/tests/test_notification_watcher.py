@@ -135,17 +135,52 @@ def test_jump_command_quotes_for_the_shell():
     )
 
 
+def record_detached(commands):
+    def start_detached(command):
+        commands.append(command)
+        return subprocess.Popen(["true"])
+
+    return start_detached
+
+
 @pytest.mark.parametrize(
     ("sound", "expected"),
     [("default", ["-sound", "default"]), ("Glass", ["-sound", "Glass"]), ("", [])],
 )
 def test_terminal_notifier_plays_the_sound(monkeypatch, sound, expected):
     commands = []
-    monkeypatch.setattr(watcher, "_start_detached", commands.append)
-    notifier = watcher.notifier_for("/path/to/terminal-notifier", None, None, sound)
+    monkeypatch.setattr(watcher, "_start_detached", record_detached(commands))
+    notifier = watcher.notifier_for("/path/to/terminal-notifier", None, None, sound, 300)
     notifier.post(PERMISSION, "project · main:1.2", "claude-code-%5", "true")
     command = commands[0]
     assert command[command.index("-execute") + 2 :] == expected
+
+
+def test_terminal_notifier_withdraws_the_group(monkeypatch):
+    commands = []
+    monkeypatch.setattr(watcher.subprocess, "run", lambda command, **_: commands.append(command))
+    notifier = watcher.notifier_for("/path/to/terminal-notifier", None, None, "", 300)
+    notifier.withdraw("claude-code-%5")
+    assert commands == [["/path/to/terminal-notifier", "-remove", "claude-code-%5"]]
+
+
+@pytest.mark.parametrize(("expire_after", "expected"), [(300, ["--expire-time=300000"]), (0, [])])
+def test_notify_send_asks_the_server_to_expire(monkeypatch, expire_after, expected):
+    commands = []
+
+    def run(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="")
+
+    monkeypatch.setattr(watcher.subprocess, "run", run)
+    notifier = watcher.notifier_for("/usr/bin/notify-send", None, None, "", expire_after)
+    notifier.post(PERMISSION, "project · main:1.2", "claude-code-%5", "true")
+    for _ in range(50):
+        if commands:
+            break
+        watcher.time.sleep(0.01)
+    command = commands[0]
+    assert command[command.index("--wait") + 1 : -2] == expected
 
 
 def test_sound_is_on_by_default():
@@ -177,6 +212,8 @@ def test_watcher_runs_on_the_python_it_is_given(tmp_path):
     assert arguments[arguments.index("-title") + 1] == "Claude Code"
     assert arguments[arguments.index("-message") + 1] == "Claude needs your permission"
     assert arguments[arguments.index("-group") + 1] == "claude-code-%0"
+    # At end of input, the watcher withdraws its notification.
+    assert arguments[arguments.index("-remove") + 1] == "claude-code-%0"
 
 
 def run_in_thread(target, *arguments):
@@ -224,3 +261,123 @@ def test_wait_returns_at_once_for_a_process_that_no_longer_exists():
     waiter = run_in_thread(watcher.wait_for_exit, process.pid)
     waiter.join(2)
     assert not waiter.is_alive()
+
+
+@pytest.mark.parametrize(
+    ("clients", "expected"),
+    [
+        ("1000 %5\n", False),  # Input in the second the notification was posted.
+        ("1001 %5\n", True),
+        ("1001 %6\n", False),  # Input to a client showing another pane.
+        ("999 %5\n1001 %6\n", False),
+        ("999 %5\n1001 %5\n", True),  # Two clients showing the pane.
+        ("", False),  # No client attached.
+    ],
+)
+def test_received_input_since(monkeypatch, clients, expected):
+    def run(command, **_):
+        assert command[-3:] == ["list-clients", "-F", "#{client_activity} #{pane_id}"]
+        return subprocess.CompletedProcess(command, 0, stdout=clients)
+
+    monkeypatch.setattr(watcher.subprocess, "run", run)
+    pane = watcher.Pane("%5", "/tmp/socket", "tmux")
+    assert pane.received_input_since(1000.4) is expected
+
+
+def test_received_input_since_without_a_tmux_server(monkeypatch):
+    monkeypatch.setattr(
+        watcher.subprocess,
+        "run",
+        lambda command, **_: subprocess.CompletedProcess(command, 1, stdout=""),
+    )
+    assert not watcher.Pane("%5", "/tmp/socket", "tmux").received_input_since(1000)
+
+
+class FakePane:
+    pane_id = "%5"
+
+    def __init__(self):
+        self.input_received = False
+
+    def jump_command(self):
+        return "true"
+
+    def received_input_since(self, when):
+        return self.input_received
+
+
+class FakeNotifier:
+    def __init__(self):
+        self.events = []
+
+    def post(self, notification, subtitle, group, on_click):
+        self.events.append(("post", notification.body, group))
+
+    def withdraw(self, group):
+        self.events.append(("withdraw", group))
+
+
+def watched_notifications(expire_after):
+    pane, notifier = FakePane(), FakeNotifier()
+    notifications = watcher.PaneNotifications(pane, notifier, expire_after, check_interval=0.01)
+    run_in_thread(notifications.withdraw_when_stale)
+    return pane, notifier, notifications
+
+
+def wait_for(condition):
+    for _ in range(200):
+        if condition():
+            return True
+        watcher.time.sleep(0.01)
+    return False
+
+
+def test_a_notification_is_withdrawn_once_it_expires():
+    _, notifier, notifications = watched_notifications(expire_after=1)
+    notifications.post(PERMISSION, "subtitle")
+    watcher.time.sleep(0.5)
+    assert notifier.events == [("post", PERMISSION.body, "claude-code-%5")]
+    assert wait_for(lambda: len(notifier.events) == 2)
+    assert notifier.events[1] == ("withdraw", "claude-code-%5")
+
+
+def test_a_notification_is_withdrawn_once_the_pane_receives_input():
+    pane, notifier, notifications = watched_notifications(expire_after=0)
+    notifications.post(PERMISSION, "subtitle")
+    watcher.time.sleep(0.1)
+    assert len(notifier.events) == 1
+    pane.input_received = True
+    assert wait_for(lambda: len(notifier.events) == 2)
+    assert notifier.events[1] == ("withdraw", "claude-code-%5")
+    watcher.time.sleep(0.1)
+    assert len(notifier.events) == 2, "withdrew a notification that was already withdrawn"
+
+
+def test_a_notification_without_expiry_stays():
+    _, notifier, notifications = watched_notifications(expire_after=0)
+    notifications.post(PERMISSION, "subtitle")
+    watcher.time.sleep(0.2)
+    assert len(notifier.events) == 1
+
+
+def test_withdraw_withdraws_only_a_notification_still_showing():
+    _, notifier, notifications = watched_notifications(expire_after=0)
+    notifications.withdraw()
+    assert notifier.events == []
+    notifications.post(PERMISSION, "subtitle")
+    notifications.withdraw()
+    notifications.withdraw()
+    assert notifier.events == [
+        ("post", PERMISSION.body, "claude-code-%5"),
+        ("withdraw", "claude-code-%5"),
+    ]
+
+
+def test_a_newer_notification_is_not_withdrawn_for_an_older_one():
+    _, notifier, notifications = watched_notifications(expire_after=0)
+    notifications.post(PERMISSION, "subtitle")
+    posted_at = notifications._posted_at
+    watcher.time.sleep(0.01)
+    notifications.post(Notification("Claude Code", "Claude is waiting"), "subtitle")
+    notifications._withdraw_if_posted_at(posted_at)
+    assert [event[0] for event in notifier.events] == ["post", "post"]
