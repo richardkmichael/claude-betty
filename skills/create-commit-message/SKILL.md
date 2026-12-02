@@ -37,9 +37,22 @@ message can carry, and the diff alone does not show it.
 
 Take the format from these sources, in this order:
 
-1. Stated conventions: CLAUDE.md, a `CONTRIBUTING` file, a commit template
-   (`.gitmessage`), a commit-lint config (commitlint, gitlint). Where they
-   speak, they win over everything below, including this skill's defaults.
+1. Stated conventions: CLAUDE.md, a `CONTRIBUTING` file, a commit template (`.gitmessage`), a
+   commit-lint config (commitlint, gitlint). Where they speak, they win over everything below,
+   including this skill's defaults.
+
+   The commit template is whatever `git config --get commit.template` names, which may sit outside
+   the repository. A repository on GitHub with no `CONTRIBUTING` file of its own inherits one from
+   its owner's public `.github` repository, in that repository's root, `docs/` or `.github/`
+   directory. The `.github` repository is public, so when `gh` is unavailable or unauthenticated the
+   raw file still needs no credentials. Skip it only if both lookups fail. The repository's own
+   CLAUDE.md still wins over the inherited file where they differ.
+
+   ```bash
+   owner=$(git remote get-url origin | sed -E 's#^.*github\.com[:/]([^/]+)/.*#\1#')
+   gh api "repos/$owner/.github/contents/CONTRIBUTING.md" -H 'Accept: application/vnd.github.raw' ||
+     curl -fsSL "https://raw.githubusercontent.com/$owner/.github/HEAD/CONTRIBUTING.md"
+   ```
 2. The existing history, for whatever stated conventions leave open:
 
    ```bash
