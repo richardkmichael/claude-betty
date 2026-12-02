@@ -88,9 +88,6 @@ one of these, or two unrelated concerns that belong in separate commits.
 The subject is a one-line summary of the change. The body is written for the
 future developer who must modify this code and needs the intent behind it.
 
-> "The log message that explains your changes is just as important as the
-> changes themselves." -- the Git project
-
 A good body does two things, in order:
 
 1. State the problem in the present tense: what is wrong with the code as it
