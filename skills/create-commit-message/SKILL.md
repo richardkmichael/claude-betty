@@ -60,10 +60,13 @@ Take the format from these sources, in this order:
    git log -5              # full bodies: trailers, wrapping, tense
    ```
 
-   Match what you observe: Conventional Commits (`feat(scope): ...`),
-   subsystem prefixes (`net: ...`), ticket references (`[PROJ-123] ...`),
-   subject length, body width, trailer format, capitalization, punctuation,
-   tense.
+   Match what you observe: Conventional Commits (`feat(scope): ...`), subsystem prefixes
+   (`net: ...`), ticket references (`[PROJ-123] ...`), subject length, body width, trailer format,
+   capitalization, punctuation, tense.
+
+   Count a pattern as the convention only when recent commits follow it consistently. Older commits
+   may predate a convention that has since changed, so a pattern seen only there is history, not a
+   rule. A stated rule wins even where history does the opposite.
 3. The defaults in this skill, where neither settles a point. With no
    discernible convention, write an imperative subject under ~72 characters and
    a body wrapped at 72.
