@@ -112,8 +112,13 @@ reason for the change is unknown, flag the missing reason to the user, but still
 known consequence stays in the message even when its cause does not. Use the project's marker where
 it has one, such as `!` and a `BREAKING CHANGE:` footer under Conventional Commits.
 
-Keep it self-contained: summarize the relevant points of a discussion rather
-than linking to a thread or issue that may rot.
+Where the convention calls for a ticket or issue reference, include it where the convention places
+it and in its form (a `Refs: ABC-123` trailer, a `[PROJ-123]` subject prefix). Take the ID from the
+user, the branch name or the conversation, and never invent one. An ID in the branch name or in
+older commits is not by itself a reason to add a reference: add one only where the convention calls
+for it. If the convention requires an ID and none can be found, tell the user. A reference does not
+replace the explanation: still summarize the relevant points of the ticket or discussion in the
+body, because the link may rot and a reader of `git log` may not have access to the tracker.
 
 Do not cite commits by hash, with one exception. A fix for a defect that a
 commit already on the target branch introduced names that commit, in the
