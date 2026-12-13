@@ -198,7 +198,7 @@ function worldOf(
     return { isFilled: true }
   })
 
-  on('ui.focus', ($, e) => {
+  on('ui.focus', { plugin: '*' }, ($, e) => {
     focused.push(e.element)
 
     return {}
@@ -455,7 +455,8 @@ describe('register', () => {
     expect(textOf(await $.ui.render(FOCUSED_PANE))).toContain('❯   bbbbbbb Start the plugin')
 
     expect(await ringOnto(undefined), "Tab off the bottom onto the engine's stop").toEqual({})
-    expect(world.focused.at(-1), 'the stop never reached the engine').toBe('commit:bbbbbbb')
+    expect(world.focused, 'the stop never reached the engine').not.toContain(undefined)
+    expect(world.focused.at(-1), 'the mod focused the first row instead').toBe('commit:aaaaaaa')
     expect(textOf(await $.ui.render(FOCUSED_PANE))).toContain('❯   aaaaaaa Add the pane')
   })
 
