@@ -17,6 +17,7 @@ import {
   commitReferenceOf,
   commitReferencesIn,
   linesCommitReferenceOf,
+  paneKeyActionOf,
   referenceEditOf,
   withoutCommitReference,
   withoutOtherLines,
@@ -1168,6 +1169,14 @@ describe('register', () => {
 
     await ui.key({ key: 'tab', shift: true, in: 'diff' })
     await world.clock.settle()
+    await ui.key({ key: 'space', in: 'diff' })
+    await world.clock.settle()
+
+    expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'Space pages forward').toBeUndefined()
+
+    await ui.key({ key: 'b', in: 'diff' })
+    await world.clock.settle()
+
     await ui.redraw()
 
     expect(textOf(await $.ui.render(PANE))).toContain('❯ ⧉ aaaaaaa Add the pane')

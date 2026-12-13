@@ -239,7 +239,7 @@ export function postForKey(event: ClientKeyEvent, page: number): DiffClientPost 
       ? 1
       : event.key === 'k'
         ? -1
-        : event.key === 'pagedown' || event.key === 'f'
+        : event.key === 'pagedown' || event.key === 'f' || event.key === 'space'
           ? page
           : event.key === 'pageup' || event.key === 'b'
             ? -page

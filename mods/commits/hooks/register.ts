@@ -1,4 +1,5 @@
 import type {
+  ClientKeyEvent,
   CommandSpec,
   On,
   PaneCloseArgs,
@@ -315,8 +316,57 @@ export function commitReferenceDecorationsOf(
   })
 }
 
+/** What the pane does with a key the person pressed while it held the keys. */
+export type PaneKeyAction = 'ask' | 'page-forward' | 'page-back' | 'take' | 'pass'
+
 /**
+ * Given a key pressed while the pane holds the keys, determine what the pane
+ * does with it. Unmodified, `a` includes or excludes the selected commit,
+ * Space and `f` page the content forward and `b` back, as `less` does. Any
+ * other character, Backspace and Delete are taken, since the composer would
+ * otherwise apply them to the draft and the draft's change would release the
+ * pane. Named keys the engine moves the ring or scrolls with (Tab, Enter,
+ * Escape, the arrows, the page keys) and modified chords pass on.
+ *
+ * @param event the key, as `ui.key` reads it
+ * @returns the action
+ */
+export function paneKeyActionOf(event: ClientKeyEvent): PaneKeyAction {
+  if (event.ctrl === true || event.meta === true) {
+    return 'pass'
+  }
+
+  const { key } = event
+
+  if (key === 'space' || key === ' ') {
+    return 'page-forward'
+  }
+
+  if (key === 'backspace' || key === 'delete') {
+    return 'take'
+  }
+
+  const isCharacter = [...key].length === 1
+
+  if (!isCharacter) {
+    return 'pass'
+  }
+
+  // A hotkey ignores Shift, so these do too.
+  switch (key.toLowerCase()) {
+    case Names.ASK_HOTKEY:
+      return 'ask'
+    case Names.PAGE_FORWARD_HOTKEY:
+      return 'page-forward'
+    case Names.PAGE_BACK_HOTKEY:
+      return 'page-back'
+    default:
+      return 'take'
+  }
+}
+
  * Registers the commits pane: `/commits` and the model's `show` tool open
+/**
  * it, the Pane drawing lists the commits over a window on the selected one's
  * content, and the ask button rides commits on the next prompt.
  *
@@ -1152,10 +1202,42 @@ export function register(on: On) {
     return {}
   })
 
-  on('ui.message', { requestId: Names.PANE_ID, element: 'diff' }, async ($, e, next) => {
+  // The terminal raises this before the pane's hotkeys or the composer see the
+  // key, and lets it go on unanswered after 50 ms, so the ask is not awaited.
+  // The desktop app raises none; the header's hidden hotkey Buttons serve it.
+  on('ui.key', { component: 'Pane', requestId: Names.PANE_ID }, ($, e, next) => {
     const engine = host
+
+    if (!engine) {
+      return next(e)
+    }
+
+    switch (paneKeyActionOf(e)) {
+      case 'ask':
+        if (model.selectedSha !== null) {
+          void toggleAsk(engine, model.selectedSha).catch(() => undefined)
+        }
+
+        return {}
+      case 'page-forward':
+        pageBy(engine, 1)
+
+        return {}
+      case 'page-back':
+        pageBy(engine, -1)
+
+        return {}
+      case 'take':
+        return {}
+      case 'pass':
+        return next(e)
+    }
+  })
+
     const post = postOf(e.data)
 
+  on('ui.message', { requestId: Names.PANE_ID, element: 'diff' }, async ($, e, next) => {
+    const engine = host
     if (!engine || !post) {
       return next(e)
     }
