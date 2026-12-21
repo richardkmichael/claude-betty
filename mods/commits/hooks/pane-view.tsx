@@ -1,7 +1,13 @@
 /* @jsxRuntime classic */
 /* @jsx h */
 /* @jsxFrag Fragment */
-import type { ClientProps, ElementConstructor, ElementTable, RenderElement } from 'claude-code'
+import type {
+  ClientProps,
+  ElementConstructor,
+  ElementTable,
+  RenderElement,
+  TextProps,
+} from 'claude-code'
 
 import type { DiffClientProps, LineRange } from './diff-client'
 import { LINES_INCLUDED_COLOR, WHOLE_INCLUDED_COLOR } from './diff-client'
@@ -92,7 +98,7 @@ export const CARRIER_KEYS: readonly string[] = [
 export type Line = {
   text: string
   color?: string
-  bold?: boolean
+  weight?: TextProps['weight']
   dim?: boolean
   /** Which part of the commit the line belongs to. */
   kind: LineKind
@@ -260,7 +266,7 @@ function layoutOf(model: PaneModel): Line[] {
   }
 
   const lines: Line[] = [
-    { text: `${commit.short} ${sanitize(commit.subject)}`, bold: true, kind: 'subject' },
+    { text: `${commit.short} ${sanitize(commit.subject)}`, weight: 'semibold', kind: 'subject' },
     { text: `${sanitize(commit.author)} · ${commit.date}`, dim: true, kind: 'author' },
   ]
 
@@ -296,7 +302,7 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
 
 function fileLinesOf(file: FileDiff): Line[] {
   const lines: Line[] = [
-    { text: sanitize(file.path), bold: true, kind: 'file', path: file.path },
+    { text: sanitize(file.path), weight: 'semibold', kind: 'file', path: file.path },
   ]
 
   if (file.hunks === '') {
@@ -402,7 +408,7 @@ export function clientPropsOf(
     lines: lines.slice(top, top + visible).map(line => ({
       text: line.text,
       ...(line.color !== undefined ? { color: line.color } : {}),
-      ...(line.bold ? { bold: true } : {}),
+      ...(line.weight !== undefined ? { weight: line.weight } : {}),
       ...(line.dim ? { dim: true } : {}),
     })),
     included: model.included.flatMap(mark =>
@@ -490,7 +496,7 @@ function headerRow(
 
   return (
     <Box flexDirection="row" justifyContent="space-between">
-      <Text bold wrap="truncate-end">
+      <Text weight="semibold" wrap="truncate-end">
         {'Commits '}
         <Text dimColor>{`${sanitize(model.label)} · ${count}`}</Text>
       </Text>
@@ -608,7 +614,7 @@ function lineRow(ui: PaneUi, line: Line): RenderElement {
     <Text
       wrap="truncate-end"
       {...(line.color !== undefined ? { color: line.color } : {})}
-      {...(line.bold ? { bold: true } : {})}
+      {...(line.weight !== undefined ? { weight: line.weight } : {})}
       {...(line.dim ? { dimColor: true } : {})}
     >
       {line.text === '' ? ' ' : line.text}

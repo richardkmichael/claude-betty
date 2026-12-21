@@ -7,6 +7,7 @@ import type {
   ClientPointerEvent,
   ClientSurface,
   RenderElement,
+  TextProps,
 } from 'claude-code'
 
 /**
@@ -16,7 +17,7 @@ import type {
 export type ClientLine = {
   text: string
   color?: string
-  bold?: boolean
+  weight?: TextProps['weight']
   dim?: boolean
 }
 
@@ -138,7 +139,7 @@ const diffClient: ClientModule<DiffClientProps, State> = (props, surface) => {
           wrap="truncate-end"
           {...(isDragged ? { inverse: true } : {})}
           {...(line.color !== undefined ? { color: line.color } : {})}
-          {...(line.bold ? { bold: true } : {})}
+          {...(line.weight !== undefined ? { weight: line.weight } : {})}
           {...(line.dim ? { dimColor: true } : {})}
         >
           {line.text === '' ? ' ' : line.text}
