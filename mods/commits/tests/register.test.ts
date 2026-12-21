@@ -735,9 +735,25 @@ describe('register', () => {
       expect(paneKeyActionOf({ key }), `${key} stays out of the draft`).toBe('take')
     }
 
-    for (const key of ['tab', 'return', 'escape', 'up', 'down', 'left', 'pageup', 'home']) {
+    for (const key of ['return', 'escape', 'up', 'down', 'left', 'pageup', 'home']) {
       expect(paneKeyActionOf({ key }), `${key} is the engine's`).toBe('pass')
+      expect(paneKeyActionOf({ key }, 'content'), `${key} is the engine's in the content`).toBe('pass')
     }
+
+    expect(paneKeyActionOf({ key: 'tab' }), 'Tab hands the keys to the content').toBe('switch')
+    expect(paneKeyActionOf({ key: 'tab', shift: true }, 'content'), 'and back').toBe('switch')
+    expect(paneKeyActionOf({ key: 'tab', ctrl: true }), 'a chord passes').toBe('pass')
+
+    for (const place of ['list', 'content'] as const) {
+      expect(paneKeyActionOf({ key: 'j' }, place), `j moves down in the ${place}`).toBe('line-down')
+      expect(paneKeyActionOf({ key: 'k' }, place), `k moves up in the ${place}`).toBe('line-up')
+    }
+
+    expect(paneKeyActionOf({ key: 'v' }, 'content')).toBe('mark')
+    expect(paneKeyActionOf({ key: 'a' }, 'content')).toBe('ask')
+    expect(paneKeyActionOf({ key: 'space' }, 'content')).toBe('page-forward')
+
+    expect(paneKeyActionOf({ key: 'v' }), 'v does nothing in the list').toBe('take')
 
     expect(paneKeyActionOf({ key: 'a', ctrl: true }), 'a chord passes').toBe('pass')
     expect(paneKeyActionOf({ key: 'backspace', meta: true }), 'a chord passes').toBe('pass')
@@ -1165,46 +1181,153 @@ describe('register', () => {
     await ui.unmount()
   })
 
-  test('keys inside the region scroll the window, and the arrows move the selection', async ($, on) => {
+  // The tests' engine raises no `ui.key`, so the content's keys are pressed
+  // in the region, which posts what the pane's own key hook does itself.
+  test('in the content the window follows the cursor, v marks from it and a includes the lines', async ($, on) => {
+    const world = await openedWorldOf($, on)
+    const ui = await mountedPaneOf($, SHORT_PANE, 3)
+    const key = async (name: string) => {
+      await ui.key({ key: name, in: 'diff' })
+      await world.clock.settle()
+    }
+    const drawn = async () => JSON.stringify(await $.ui.render(SHORT_PANE))
+
+    expect(await drawn()).toContain(Names.HELP_TEXT)
+
+    await $.ui.press({ plugin: Names.PLUGIN_NAME, key: 'mark' })
+
+    expect(await drawn(), 'no cursor while the list has the keys').not.toContain('"marked"')
+
+    await key('tab')
+
+    expect(await drawn()).toContain(Names.CONTENT_HELP_TEXT)
+    expect(await drawn(), 'the cursor starts on the first line shown').toContain(
+      '"marked":{"from":0,"to":0}',
+    )
+
+    await key('j')
+
+    await key('j')
+    await key('j')
+
+    expect(await drawn(), 'the window follows the cursor').toContain('"offset":1')
+    expect(await drawn()).toContain('"marked":{"from":3,"to":3}')
+
+    await key('k')
+    await key('k')
+    await key('k')
+    await key('k')
+
+    expect(await drawn(), 'the cursor stops at the first line').toContain('"marked":{"from":0,"to":0}')
+    expect(await drawn()).toContain('"offset":0')
+
+    await key('space')
+
+    expect(await drawn(), 'Space moves the cursor a window').toContain('"marked":{"from":3,"to":3}')
+
+    await key('v')
+    await key('j')
+
+    expect(await drawn(), 'v marks from the cursor').toContain('"marked":{"from":3,"to":4}')
+
+    await $.ui.press({ plugin: Names.PLUGIN_NAME, key: 'line-down' })
+    await $.ui.press({ plugin: Names.PLUGIN_NAME, key: 'line-up' })
+
+    expect(await drawn(), 'the hidden hotkeys move the cursor too').toContain(
+      '"marked":{"from":3,"to":4}',
+    )
+
+    await key('a')
+
+    expect(world.box.text, 'a includes the marked lines').toBe(
+      `${linesCommitReferenceOf('aaaaaaa', { from: 3, to: 4 })} `,
+    )
+    expect(await drawn(), 'the mark is dropped, the cursor stays').toContain(
+      '"marked":{"from":4,"to":4}',
+    )
+
+    await $.ui.scroll(ARROW_DOWN)
+    await world.clock.settle()
+
+    expect(await drawn(), 'an arrow moves the cursor, as j does').toContain(
+      '"marked":{"from":5,"to":5}',
+    )
+    expect(textOf(await $.ui.render(SHORT_PANE)), 'and the selection stays').toContain(
+      'aaaaaaa Add the pane    bbbbbbb',
+    )
+
+    await $.ui.press({ plugin: Names.PLUGIN_NAME, key: 'list-down' })
+    await world.clock.settle()
+
+    expect(textOf(await $.ui.render(SHORT_PANE)), 'the list chord still moves between commits').toContain(
+      '❯   bbbbbbb Start the plugin',
+    )
+    expect(await drawn(), "the cursor starts over on the commit's first line").toContain(
+      '"marked":{"from":0,"to":0}',
+    )
+
+    await key('tab')
+
+    expect(await drawn(), 'Tab hands the keys to the list').toContain(Names.HELP_TEXT)
+    expect(await drawn()).not.toContain('"marked"')
+
+    await ui.unmount()
+  })
+
+  test("a click hands the content the keys, and the region's keys act as the pane's own", async ($, on) => {
     const world = await openedWorldOf($, on)
 
     const ui = await mountedPaneOf($, SHORT_PANE, 4)
+    const key = async (name: string) => {
+      await ui.key({ key: name, in: 'diff' })
+      await world.clock.settle()
+    }
+    const drawn = async () => JSON.stringify(await $.ui.render(SHORT_PANE))
 
-    expect(await ui.find({ in: 'diff', text: /Add the pane/ })).toBeDefined()
-
-    await ui.key({ key: 'j', in: 'diff' })
+    await ui.pointer({ type: 'down', x: 4, y: 0, button: 'left', in: 'diff' })
+    await ui.pointer({ type: 'up', x: 4, y: 0, button: 'left', in: 'diff' })
     await world.clock.settle()
 
-    expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'the head scrolled away').toBeUndefined()
-    expect(await ui.find({ in: 'diff', text: /Ada/ })).toBeDefined()
+    expect(await drawn(), 'a click hands the content the keys').toContain(Names.CONTENT_HELP_TEXT)
+    expect(await drawn()).toContain('"marked":{"from":0,"to":0}')
 
-    await ui.key({ key: 'k', in: 'diff' })
-    await world.clock.settle()
+    await key('down')
 
-    expect(await ui.find({ in: 'diff', text: /Add the pane/ })).toBeDefined()
+    expect(await drawn(), 'an arrow moves the cursor').toContain('"marked":{"from":1,"to":1}')
+    expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'the head is still shown').toBeDefined()
 
-    await ui.key({ key: 'f', in: 'diff' })
-    await world.clock.settle()
+    await key('k')
+
+    expect(await drawn(), 'as k and j do').toContain('"marked":{"from":0,"to":0}')
+
+    await key('f')
 
     expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'f pages forward').toBeUndefined()
 
-    await ui.key({ key: 'b', in: 'diff' })
-    await world.clock.settle()
+    await key('b')
 
     expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'b pages back').toBeDefined()
 
-    await ui.key({ key: 'space', in: 'diff' })
-    await world.clock.settle()
+    await key('space')
 
     expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'Space pages forward').toBeUndefined()
 
-    await ui.key({ key: 'b', in: 'diff' })
-    await world.clock.settle()
+    await key('b')
+    await key('tab')
 
-    await ui.key({ key: 'down', in: 'diff' })
-    await world.clock.settle()
+    expect(await drawn(), 'Tab hands the keys to the list').toContain(Names.HELP_TEXT)
 
-    expect(textOf(await $.ui.render(SHORT_PANE))).toContain('❯   bbbbbbb Start the plugin')
+    await key('j')
+
+    expect(textOf(await $.ui.render(SHORT_PANE)), 'where j moves the selection').toContain(
+      '❯   bbbbbbb Start the plugin',
+    )
+
+    await key('up')
+
+    expect(textOf(await $.ui.render(SHORT_PANE)), 'as an arrow does').toContain(
+      '❯   aaaaaaa Add the pane',
+    )
 
     await ui.unmount()
   })
@@ -1224,52 +1347,52 @@ describe('register', () => {
     expect(world.box.text).toBe(`${commitReferenceOf('aaaaaaa')} `)
   })
 
-  test('inside the region, the a key includes the selected commit and Tab moves between commits', async ($, on) => {
+  test('inside the region, a includes the marked lines or the commit, and Tab switches', async ($, on) => {
     const world = await openedWorldOf($, on)
 
     const ui = await mountedPaneOf($)
+    const key = async (name: string, ctrl = false) => {
+      await ui.key({ key: name, ...(ctrl ? { ctrl: true as const } : {}), in: 'diff' })
+      await world.clock.settle()
+    }
 
-    await ui.key({ key: 'a', in: 'diff' })
-    await world.clock.settle()
+    await key('tab')
+    await key('v')
+    await key('j')
+    await key('a')
 
-    expect(world.box.text).toBe(`${commitReferenceOf('aaaaaaa')} `)
+    const lines = linesCommitReferenceOf('aaaaaaa', { from: 0, to: 1 })
 
-    await ui.key({ key: 'tab', in: 'diff' })
-    await world.clock.settle()
+    expect(world.box.text, 'a includes the marked lines').toBe(`${lines} `)
+
+    await key('a')
+
+    expect(world.box.text, 'with no mark, a includes the commit').toBe(
+      `${commitReferenceOf('aaaaaaa')} `,
+    )
+
+    await key('tab')
+
+    const listed = JSON.stringify(await $.ui.render(PANE))
+
+    expect(listed, 'Tab hands the keys to the list').toContain(Names.HELP_TEXT)
+    expect(listed).not.toContain('"marked"')
+    expect(world.focused.at(-1), 'the ring is put on the selected row').toBe('commit:aaaaaaa')
+
+    await key('down')
     await ui.redraw()
 
     expect(textOf(await $.ui.render(PANE))).toContain('❯   bbbbbbb Start the plugin')
     expect(await ui.find({ in: 'diff', text: /Start the plugin/ })).toBeDefined()
 
-    await ui.key({ key: 'a', in: 'diff' })
-    await world.clock.settle()
+    await key('a')
 
     expect(world.box.text).toBe(`${commitReferenceOf('aaaaaaa')} ${commitReferenceOf('bbbbbbb')} `)
 
-    await ui.key({ key: 'tab', shift: true, in: 'diff' })
-    await world.clock.settle()
-    await ui.redraw()
-
-    expect(textOf(await $.ui.render(PANE))).toContain('❯ ⧉ aaaaaaa Add the pane')
-
-    await ui.key({ key: 'up', ctrl: true, in: 'diff' })
-    await world.clock.settle()
+    await key('up')
+    await key('up', true)
 
     expect(textOf(await $.ui.render(PANE)), 'ctrl+up stops at the first row').toContain(
-      '❯ ⧉ aaaaaaa Add the pane',
-    )
-
-    await ui.key({ key: 'tab', shift: true, in: 'diff' })
-    await world.clock.settle()
-
-    expect(textOf(await $.ui.render(PANE)), 'Shift+Tab wraps to the last row').toContain(
-      '❯ ⧉ bbbbbbb Start the plugin',
-    )
-
-    await ui.key({ key: 'tab', in: 'diff' })
-    await world.clock.settle()
-
-    expect(textOf(await $.ui.render(PANE)), 'Tab wraps to the first row').toContain(
       '❯ ⧉ aaaaaaa Add the pane',
     )
 

@@ -30,6 +30,7 @@ import {
   commitKeyOf,
   commitOfKey,
   contentLinesFor,
+  markedOf,
   contentLinesOf,
   CARRIER_KEYS,
   paneView,
@@ -318,26 +319,46 @@ export function commitReferenceDecorationsOf(
 }
 
 /** What the pane does with a key the person pressed while it held the keys. */
-export type PaneKeyAction = 'ask' | 'page-forward' | 'page-back' | 'take' | 'pass'
+export type PaneKeyAction =
+  | 'ask'
+  | 'page-forward'
+  | 'page-back'
+  | 'switch'
+  | 'line-down'
+  | 'line-up'
+  | 'mark'
+  | 'take'
+  | 'pass'
+
+/** Which part of the pane the keys act on: the commit list, or the content. */
+export type KeyPlace = 'list' | 'content'
 
 /**
  * Given a key pressed while the pane holds the keys, determine what the pane
- * does with it. Unmodified, `a` includes or excludes the selected commit,
- * Space and `f` page the content forward and `b` back, as `less` does. Any
- * other character, Backspace and Delete are taken, since the composer would
- * otherwise apply them to the draft and the draft's change would release the
- * pane. Named keys the engine moves the ring or scrolls with (Tab, Enter,
- * Escape, the arrows, the page keys) and modified chords pass on.
+ * does with it. Unmodified, Tab and Shift+Tab switch between the list and the
+ * content, `a` includes or excludes, Space and `f` page the content forward
+ * and `b` back, as `less` does, and `j` and `k` move a line down and up, as
+ * the arrows do: the selection in the list, the cursor in the content, where
+ * `v` marks a range from it. Any other character,
+ * Backspace and Delete are taken, since the composer would otherwise apply
+ * them to the draft and the draft's change would release the pane. Named keys
+ * the engine scrolls or presses with (Enter, Escape, the arrows, the page
+ * keys) and modified chords pass on.
  *
  * @param event the key, as `ui.key` reads it
+ * @param place which part of the pane has the keys
  * @returns the action
  */
-export function paneKeyActionOf(event: ClientKeyEvent): PaneKeyAction {
+export function paneKeyActionOf(event: ClientKeyEvent, place: KeyPlace = 'list'): PaneKeyAction {
   if (event.ctrl === true || event.meta === true) {
     return 'pass'
   }
 
   const { key } = event
+
+  if (key === 'tab') {
+    return 'switch'
+  }
 
   if (key === 'space' || key === ' ') {
     return 'page-forward'
@@ -361,6 +382,12 @@ export function paneKeyActionOf(event: ClientKeyEvent): PaneKeyAction {
       return 'page-forward'
     case Names.PAGE_BACK_HOTKEY:
       return 'page-back'
+    case Names.LINE_DOWN_KEY:
+      return 'line-down'
+    case Names.LINE_UP_KEY:
+      return 'line-up'
+    case Names.MARK_KEY:
+      return place === 'content' ? 'mark' : 'take'
     default:
       return 'take'
   }
@@ -543,22 +570,34 @@ export function register(on: On) {
       return
     }
 
-    model = { ...model, selectedSha: sha, top: 0 }
+    model = {
+      ...model,
+      selectedSha: sha,
+      top: 0,
+      cursor: model.cursor === null ? null : 0,
+      anchor: null,
+    }
     engine.invalidate()
     void loadDiff(engine, sha)
 
     if (source === 'other') {
+      focusSelectedRow(engine)
+    }
+  }
+
+  /** Parks the focus ring on the selected commit's row, where the pane has the keys. */
+  function focusSelectedRow(engine: Host) {
+    const commit = model.commits.find(candidate => candidate.sha === model.selectedSha)
+
+    if (commit) {
       void engine
         .focus({ requestId: Names.PANE_ID, key: commitKeyOf(commit) })
         .catch(() => undefined)
     }
   }
 
-  /**
-   * Moves the selection by `delta` rows: past an end it stops, or with
-   * `wrap` continues from the other end, as the ring's Tab does.
-   */
-  function selectBy(engine: Host, delta: number, wrap = false) {
+  /** Moves the selection by `delta` rows, stopping at either end. */
+  function selectBy(engine: Host, delta: number) {
     const count = model.commits.length
     const at = model.commits.findIndex(commit => commit.sha === model.selectedSha)
 
@@ -566,9 +605,7 @@ export function register(on: On) {
       return
     }
 
-    const index = wrap
-      ? (((at + delta) % count) + count) % count
-      : Math.max(0, Math.min(count - 1, at + delta))
+    const index = Math.max(0, Math.min(count - 1, at + delta))
     const next = model.commits[index]
 
     if (next) {
@@ -621,7 +658,8 @@ export function register(on: On) {
 
   /**
    * Includes a range of the selected commit's content lines, as a drag over
-   * the diff region posted it, and writes its commit reference.
+   * the diff region posted it or the keys marked it, and writes its commit
+   * reference.
    */
   async function includeLines(engine: Host, from: number, to: number) {
     const commit = model.commits.find(candidate => candidate.sha === model.selectedSha)
@@ -678,10 +716,112 @@ export function register(on: On) {
     await syncBox(engine).catch(() => undefined)
   }
 
-  /** Scrolls the content by whole windows, forward for a positive count. */
+  /**
+   * Scrolls the content by whole windows, forward for a positive count. While
+   * the content has the keys its cursor moves by as much, and the window with
+   * it.
+   */
   function pageBy(engine: Host, pages: number) {
-    if (setTop(model.top + pages * windowOf(model).visible)) {
+    const rows = pages * windowOf(model).visible
+
+    if (model.cursor !== null) {
+      moveCursor(rows)
       engine.invalidate()
+
+      return
+    }
+
+    if (setTop(model.top + rows)) {
+      engine.invalidate()
+    }
+  }
+
+  /**
+   * Hands the keys to the content: its cursor starts on the window's first
+   * line.
+   *
+   * @returns whether the list had them
+   */
+  function enterContent(): boolean {
+    if (model.cursor !== null) {
+      return false
+    }
+
+    model = { ...model, cursor: windowOf(model).top, anchor: null }
+
+    return true
+  }
+
+  /** Hands the keys back to the list and drops the cursor and any mark. */
+  function leaveContent() {
+    model = { ...model, cursor: null, anchor: null }
+  }
+
+  /**
+   * Moves the content's cursor by lines, clamped to the content, and the
+   * window as far as it takes to keep the cursor in it.
+   */
+  function moveCursor(by: number) {
+    const { lines, visible, top } = windowOf(model)
+    const last = Math.max(0, lines.length - 1)
+    const cursor = Math.max(0, Math.min(last, (model.cursor ?? top) + by))
+    const firstTopShowing = cursor - visible + 1
+    const nextTop = cursor < top ? cursor : Math.max(top, firstTopShowing)
+
+    model = { ...model, cursor, top: nextTop }
+  }
+
+  /**
+   * Starts marking a range at the cursor, or drops the one being marked.
+   * Nothing while the list has the keys.
+   */
+  function toggleMark(engine: Host) {
+    if (model.cursor !== null) {
+      model = { ...model, anchor: model.anchor === null ? model.cursor : null }
+      engine.invalidate()
+    }
+  }
+
+  /**
+   * What an arrow, `j` or `k` does: moves the selection a row while the list
+   * has the keys, the cursor a line while the content does.
+   */
+  function lineBy(engine: Host, delta: number) {
+    if (model.cursor === null) {
+      selectBy(engine, delta)
+
+      return
+    }
+
+    moveCursor(delta)
+    engine.invalidate()
+  }
+
+  /** What Tab does: hands the keys to the content, or back to the list. */
+  function switchKeys(engine: Host) {
+    if (!enterContent()) {
+      leaveContent()
+    }
+
+    engine.invalidate()
+  }
+
+  /**
+   * What `a` does: includes the lines being marked, or with none includes or
+   * excludes the selected commit.
+   */
+  async function ask(engine: Host) {
+    const marked = model.anchor === null ? null : markedOf(model)
+
+    if (marked !== null) {
+      model = { ...model, anchor: null }
+      await includeLines(engine, marked.from, marked.to)
+
+      return
+    }
+
+    if (model.selectedSha !== null) {
+      await toggleAsk(engine, model.selectedSha)
     }
   }
 
@@ -697,7 +837,13 @@ export function register(on: On) {
       return false
     }
 
-    model = { ...model, top: clamped }
+    const visible = windowOf(model).visible
+    const cursor =
+      model.cursor === null
+        ? null
+        : Math.max(clamped, Math.min(clamped + visible - 1, model.cursor))
+
+    model = { ...model, top: clamped, cursor }
 
     return true
   }
@@ -1179,9 +1325,10 @@ export function register(on: On) {
     const isWheel = e.pointer !== undefined
 
     // An arrow moves one row and carries no pointer: it moves the selection,
-    // and the wheel and the page keys scroll the content.
+    // or the cursor while the content has the keys, and the wheel and the
+    // page keys scroll the content.
     if (!isWheel && size === 1 && e.bodyRows > 1) {
-      selectBy(host, Math.sign(e.by))
+      lineBy(host, Math.sign(e.by))
 
       return {}
     }
@@ -1214,11 +1361,25 @@ export function register(on: On) {
       return next(e)
     }
 
-    switch (paneKeyActionOf(e)) {
+    switch (paneKeyActionOf(e, model.cursor === null ? 'list' : 'content')) {
       case 'ask':
-        if (model.selectedSha !== null) {
-          void toggleAsk(engine, model.selectedSha).catch(() => undefined)
-        }
+        void ask(engine).catch(() => undefined)
+
+        return {}
+      case 'switch':
+        switchKeys(engine)
+
+        return {}
+      case 'line-down':
+        lineBy(engine, 1)
+
+        return {}
+      case 'line-up':
+        lineBy(engine, -1)
+
+        return {}
+      case 'mark':
+        toggleMark(engine)
 
         return {}
       case 'page-forward':
@@ -1245,17 +1406,29 @@ export function register(on: On) {
     }
 
     switch (post.kind) {
-      case 'scroll':
-        // only the region moves, and the answer below redraws it
-        setTop(model.top + post.by)
+      case 'focus':
+        if (enterContent()) {
+          engine.invalidate()
+        }
         break
-      case 'move':
-        selectBy(engine, post.by, post.wrap === true)
+      case 'line':
+        lineBy(engine, post.by)
+        break
+      case 'page':
+        pageBy(engine, post.by)
+        break
+      case 'mark':
+        toggleMark(engine)
+        break
+      case 'switch':
+        switchKeys(engine)
+
+        if (model.cursor === null) {
+          focusSelectedRow(engine)
+        }
         break
       case 'ask':
-        if (model.selectedSha !== null) {
-          await toggleAsk(engine, model.selectedSha)
-        }
+        await ask(engine)
         break
       case 'click':
         await excludeLinesAt(engine, post.at)
@@ -1286,6 +1459,7 @@ export function register(on: On) {
 
     model = {
       ...model,
+      isListPressable: e.props.isFocused || e.surface !== 'terminal',
       bodyRows: e.props.scroll.bodyRows,
       bodyColumns: e.props.bodyColumns,
     }
@@ -1294,7 +1468,9 @@ export function register(on: On) {
       select: sha => select(engine, sha, 'other'),
       selectBy: delta => selectBy(engine, delta),
       pageBy: pages => pageBy(engine, pages),
-      toggleAsk: sha => toggleAsk(engine, sha),
+      ask: () => ask(engine),
+      lineBy: delta => lineBy(engine, delta),
+      mark: () => toggleMark(engine),
     })
   })
 
@@ -1429,21 +1605,13 @@ function postOf(data: unknown): DiffClientPost | null {
     return typeof value === 'number' && Number.isInteger(value) ? value : null
   }
 
-  if (kind === 'scroll') {
+  if (kind === 'line' || kind === 'page') {
     const by = num('by')
 
-    return by === null ? null : { kind, by }
+    return by === 1 || by === -1 ? { kind, by } : null
   }
 
-  if (kind === 'move') {
-    const by = num('by')
-
-    return by === null
-      ? null
-      : { kind, by, ...(Reflect.get(data, 'wrap') === true ? { wrap: true as const } : {}) }
-  }
-
-  if (kind === 'ask') {
+  if (kind === 'ask' || kind === 'mark' || kind === 'switch' || kind === 'focus') {
     return { kind }
   }
 
@@ -1459,7 +1627,6 @@ function postOf(data: unknown): DiffClientPost | null {
 
     return from === null || to === null ? null : { kind, from, to }
   }
-      isListPressable: e.props.isFocused || e.surface !== 'terminal',
 
   return null
 }

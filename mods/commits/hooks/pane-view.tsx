@@ -16,9 +16,13 @@ import { sanitize } from './git'
 import {
   ASK_HOTKEY,
   ASK_LABEL,
+  CONTENT_HELP_TEXT,
   HELP_TEXT,
+  LINE_DOWN_KEY,
+  LINE_UP_KEY,
   LIST_DOWN_ACTION,
   LIST_UP_ACTION,
+  MARK_KEY,
   PAGE_BACK_HOTKEY,
   PAGE_FORWARD_HOTKEY,
   countOf,
@@ -58,10 +62,13 @@ export type PaneModel = {
   /** Each included thing: a whole commit, or with `range` some of its lines. */
   included: readonly IncludedMark[]
   top: number
-  bodyRows: number
-  bodyColumns: number
-}
-
+  /**
+   * The content line the keys are on while the content has them; null while
+   * the list does.
+   */
+  cursor: number | null
+  /** Where the range being marked began; null with none. */
+  anchor: number | null
   /**
    * Whether a commit's row is a Button. In the terminal it is one only while
    * the pane holds the keyboard: a click on a Button moves no keyboard, and a
@@ -69,6 +76,10 @@ export type PaneModel = {
    * click on the list take them from the prompt.
    */
   isListPressable: boolean
+  bodyRows: number
+  bodyColumns: number
+}
+
 /** An included commit by sha, whole without a range, some of its lines with one. */
 export type IncludedMark = {
   sha: string
@@ -82,7 +93,12 @@ export type PaneActions = {
   select: (sha: string) => void
   selectBy: (delta: number) => void
   pageBy: (pages: number) => void
-  toggleAsk: (sha: string) => Promise<void>
+  /** Includes the lines being marked, or includes or excludes the selected commit. */
+  ask: () => Promise<void>
+  /** Moves the selection, or the content's cursor while the content has the keys. */
+  lineBy: (delta: number) => void
+  /** Starts or drops a mark at the cursor, while the content has the keys. */
+  mark: () => void
 }
 
 /**
@@ -93,6 +109,9 @@ export const CARRIER_KEYS: readonly string[] = [
   'ask',
   'page-forward',
   'page-back',
+  'line-down',
+  'line-up',
+  'mark',
   'list-up',
   'list-down',
 ]
@@ -165,6 +184,9 @@ export const EMPTY_MODEL: PaneModel = {
   selectedSha: null,
   included: [],
   top: 0,
+  cursor: null,
+  anchor: null,
+  isListPressable: true,
   bodyRows: 0,
   bodyColumns: 80,
 }
@@ -184,7 +206,6 @@ export function commitKeyOf(commit: Pick<Commit, 'short'>): string {
  *
  * @param key an element's key
  * @param commits the listed commits
-  isListPressable: true,
  * @returns the commit, or null
  */
 export function commitOfKey(
@@ -397,8 +418,32 @@ export function windowOf(model: PaneModel): ContentWindow {
 }
 
 /**
+ * The content lines under the cursor while the content has the keys: the
+ * cursor's line, or the range being marked from the anchor to it.
+ *
+ * @param model what the pane draws
+ * @param window the content window, when the caller has it
+ * @returns the range, or null while the list has the keys
+ */
+export function markedOf(
+  model: PaneModel,
+  window: ContentWindow = windowOf(model),
+): LineRange | null {
+  if (model.cursor === null) {
+    return null
+  }
+
+  const last = Math.max(0, window.lines.length - 1)
+  const cursor = Math.min(model.cursor, last)
+  const anchor = Math.min(model.anchor ?? cursor, last)
+
+  return { from: Math.min(anchor, cursor), to: Math.max(anchor, cursor) }
+}
+
+/**
  * The diff region's props: the window of content lines it draws, where the
- * window starts, and the included ranges of the selected commit. What the pane
+ * window starts, the included ranges of the selected commit, and the lines
+ * under the cursor. What the pane
  * draws it with, and what the `ui.message` hook hands it after a post.
  *
  * @param model what the pane draws
@@ -410,6 +455,7 @@ export function clientPropsOf(
   window: ContentWindow = windowOf(model),
 ): DiffClientProps {
   const { lines, visible, top } = window
+  const marked = markedOf(model, window)
 
   return {
     offset: top,
@@ -422,6 +468,7 @@ export function clientPropsOf(
     included: model.included.flatMap(mark =>
       mark.sha === model.selectedSha && mark.range !== undefined ? [{ ...mark.range }] : [],
     ),
+    ...(marked === null ? {} : { marked }),
   }
 }
 
@@ -450,7 +497,7 @@ export function paneView(
       props={clientPropsOf(model, window)}
     />
   ) : (
-    plainRowsOf(ui, window)
+    plainRowsOf(ui, window, markedOf(model, window))
   )
   const margin = Array.from({ length: SCROLL_MARGIN_ROWS }, () => <Text> </Text>)
 
@@ -481,14 +528,23 @@ export function paneView(
 }
 
 /** The window's rows as plain text, padded to the window's height like the region. */
-function plainRowsOf(ui: PaneUi, window: ContentWindow): RenderElement[] {
+function plainRowsOf(
+  ui: PaneUi,
+  window: ContentWindow,
+  marked: LineRange | null,
+): RenderElement[] {
   const shown = window.lines.slice(window.top, window.top + window.visible)
 
   while (shown.length < window.visible) {
     shown.push({ text: '', kind: 'blank' })
   }
 
-  return shown.map(line => lineRow(ui, line))
+  return shown.map((line, index) => {
+    const at = window.top + index
+    const isMarked = marked !== null && at >= marked.from && at <= marked.to
+
+    return lineRow(ui, line, isMarked)
+  })
 }
 
 function headerRow(
@@ -509,7 +565,7 @@ function headerRow(
         <Text dimColor>{`${sanitize(model.label)} · ${count}`}</Text>
       </Text>
       <Text dimColor wrap="truncate-end">
-        {HELP_TEXT}
+        {model.cursor === null ? HELP_TEXT : CONTENT_HELP_TEXT}
       </Text>
       <Box flexDirection="row" paddingRight={2}>
         {selected ? (
@@ -526,7 +582,7 @@ function headerRow(
               key="ask"
               plain
               hotkey={ASK_HOTKEY}
-              onPress={() => actions.toggleAsk(selected.sha)}
+              onPress={() => actions.ask()}
             >
               {''}
             </Button>
@@ -545,6 +601,17 @@ function headerRow(
             hotkey={PAGE_BACK_HOTKEY}
             onPress={() => actions.pageBy(-1)}
           >
+            {''}
+          </Button>
+          {/* The key hook takes these three first; a key the engine does not
+              ask the hook about, as in a burst of repeats, lands here. */}
+          <Button key="line-down" plain hotkey={LINE_DOWN_KEY} onPress={() => actions.lineBy(1)}>
+            {''}
+          </Button>
+          <Button key="line-up" plain hotkey={LINE_UP_KEY} onPress={() => actions.lineBy(-1)}>
+            {''}
+          </Button>
+          <Button key="mark" plain hotkey={MARK_KEY} onPress={() => actions.mark()}>
             {''}
           </Button>
         </Box>
@@ -621,12 +688,13 @@ function commitRow(
   return <Box flexDirection="column">{lines}</Box>
 }
 
-function lineRow(ui: PaneUi, line: Line): RenderElement {
+function lineRow(ui: PaneUi, line: Line, isMarked: boolean): RenderElement {
   const { Text } = ui
 
   return (
     <Text
       wrap="truncate-end"
+      {...(isMarked ? { inverse: true } : {})}
       {...(line.color !== undefined ? { color: line.color } : {})}
       {...(line.weight !== undefined ? { weight: line.weight } : {})}
       {...(line.dim ? { dimColor: true } : {})}

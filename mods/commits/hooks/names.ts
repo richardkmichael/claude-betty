@@ -45,8 +45,20 @@ export const ASK_HOTKEY = 'a'
 export const PAGE_FORWARD_HOTKEY = 'f'
 export const PAGE_BACK_HOTKEY = 'b'
 
-/** The key help centred in the header. */
-export const HELP_TEXT = 'Tab or ↑/↓ to select, Space/b to page'
+/**
+ * The keys that, as the arrows do, move the selection while the list has the
+ * keys and the line cursor while the content has them, and the key that
+ * marks a range from the cursor.
+ */
+export const LINE_DOWN_KEY = 'j'
+export const LINE_UP_KEY = 'k'
+export const MARK_KEY = 'v'
+
+/** The key help centred in the header, while the list has the keys. */
+export const HELP_TEXT = 'Tab to content, ↑/↓ to select, Space/b to page'
+
+/** The key help while the content has them. */
+export const CONTENT_HELP_TEXT = 'Tab to list, ↑/↓ to move, v to mark, a to attach'
 
 /**
  * The engine's list-scrolling actions (ctrl+up/down, opt+up/down from the

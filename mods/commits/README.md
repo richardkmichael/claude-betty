@@ -36,14 +36,30 @@ that selects it.
 
 | key               | what it does                                              |
 | ----------------- | --------------------------------------------------------- |
-| Tab, Shift+Tab    | move the ring; a row it lands on becomes the selection    |
-| ↑ ↓               | move the selection                                        |
+| Tab, Shift+Tab    | switch the keys between the list and the content          |
+| ↑ ↓ or `k`, `j`   | move the selection                                        |
 | ctrl+↑, ctrl+↓    | move the selection, from the prompt too (opt+↑/↓ as well) |
 | Space or `f`, `b` | page the content forward and back, as `less` does         |
 | PgUp PgDn, wheel  | scroll the content; the list stays put                    |
 | Enter             | press the ring's button                                   |
 | `a`               | attach the selected commit to the next prompt, or detach  |
 | Esc               | close the pane                                            |
+
+Tab hands the keys to the content, and the header's key help says which part has them. The content
+then has a cursor, drawn inverse, that starts on the first line shown. The same keys move in both
+parts: a row in the list, a line in the content.
+
+| key in the content | what it does                                                      |
+| ------------------ | ----------------------------------------------------------------- |
+| ↑ ↓ or `k`, `j`    | move the cursor a line; the window follows it                     |
+| Space or `f`, `b`  | move the cursor a window forward and back                         |
+| `v`                | start marking a range at the cursor; again drops the mark         |
+| `a`                | attach the marked lines; with no mark, the commit, as in the list |
+| ctrl+↑, ctrl+↓     | move the selection; the cursor starts over on its first line      |
+| Tab, Shift+Tab     | hand the keys back to the list                                    |
+
+To comment on some lines: Tab, ↓ to the first, `v`, ↓ to the last, `a`, then type the comment beside
+the commit reference in the prompt box.
 
 Pressing `a` includes the selected commit: the row gets a green `⧉` in the
 gutter and `⧉ <sha>` is appended to the prompt box at once, painted green
@@ -60,11 +76,11 @@ last lines get a yellow `⧉` in the region's gutter and the lines between a dim
 gets a yellow `⧉` (green once the whole commit is included, which also drops its ranges), and
 `⧉ <sha>:<from>-<to>` is appended to the prompt box in yellow. Green means a whole commit and yellow
 some of its lines, in the list, the region and the prompt box alike. A click on an included range
-excludes it; a click elsewhere only gives the region the keys. While the region holds them: Space
-`f` `b` PgUp PgDn page it and `j` `k` scroll it a line, Tab, Shift+Tab and ↑ ↓ move between commits,
-`a` includes or excludes the selected commit, and the keys stay in the region through all of it,
-unlike `a` pressed on the pane's own ring, after which the composer takes them. Other typed letters
-go nowhere; Escape hands the keys back to the composer.
+excludes it; a click elsewhere gives the region the keys and the content its cursor. While the
+region holds them, the keys do what the two tables above say, Tab switching to the list and back,
+with PgUp and PgDn paging as `b` and `f` do, and the keys stay in the region through all of it,
+unlike `a` pressed while the pane holds them, after which the composer takes them. Other typed
+letters go nowhere; Escape hands the keys back to the composer.
 
 When the prompt is sent, each included commit rides along as hidden context
 beginning `The user attached commit <sha>`: a `<commit>` element with the
@@ -106,8 +122,11 @@ chord to the pane drawn last.
   keyboard to the composer whenever the draft changes; `ctrl+x tab` returns to the pane. The
   engine's `abovePrompt:focus` action can be bound to a single chord in
   `~/.claude/keybindings.json`. Other keys stay in the pane: letters it does not use, Backspace and
-  Delete do nothing. The engine raises its key event to a mod only in the terminal, so the desktop
-  app keeps its own handling of those keys and Space; `f` and `b` page there.
+  Delete do nothing. The engine does not raise its key event for a key read together with others, as
+  in a burst of repeats, so `j`, `k` and `v` are hotkeys of hidden Buttons too; another letter in
+  such a burst reaches the composer. The engine raises the event only in the terminal, so the
+  desktop app keeps its own handling of those keys and Space; `f` and `b` page there, Tab moves the
+  ring between the rows, and the content takes the keys by a click alone.
 - On the terminal's main screen (`CLAUDE_CODE_NO_FLICKER=0`) `/commits` says
   so and opens nothing. In the fullscreen layout the engine docks the pane
   beside the transcript from 110 columns and seats it inline above the prompt

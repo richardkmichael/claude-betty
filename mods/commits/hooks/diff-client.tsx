@@ -31,23 +31,31 @@ export type LineRange = {
 
 /**
  * What the pane hands the diff region: the window of lines it draws, where
- * the window starts in the content, and the ranges already included.
+ * the window starts in the content, the ranges already included, and, while
+ * the content has the keys, the lines under the cursor: one line, or the range
+ * being marked.
  */
 export type DiffClientProps = {
   offset: number
   lines: ClientLine[]
   included: LineRange[]
+  marked?: LineRange
 }
 
 /**
  * What the region posts to the hooks module: a drag's range, a click on an
- * included range, or a scroll asked for by keys.
+ * included range, a click elsewhere, which hands the content the keys, or a
+ * key the pane reads as it does its own: a line or a page up or down, a mark,
+ * a switch between the list and the content, or an ask.
  */
 export type DiffClientPost =
   | { kind: 'select'; from: number; to: number }
   | { kind: 'click'; at: number }
-  | { kind: 'scroll'; by: number }
-  | { kind: 'move'; by: number; wrap?: true }
+  | { kind: 'focus' }
+  | { kind: 'line'; by: 1 | -1 }
+  | { kind: 'page'; by: 1 | -1 }
+  | { kind: 'mark' }
+  | { kind: 'switch' }
   | { kind: 'ask' }
 
 type State = {
@@ -98,13 +106,13 @@ let current: DiffClientProps = { offset: 0, lines: [], included: [] }
  * Draws the selected commit's content and turns a drag over its lines into a
  * range the hooks module includes: `down` anchors, `move` extends, `up` posts.
  * A click on an included range posts it back to be excluded; a click elsewhere
- * posts nothing and only gives the region the keys. Then page keys, `f`,
- * `b`, `j` and `k` post a scroll, Tab and the arrows post a move between
- * commits (Tab wrapping at the ends as the pane's ring does, the arrows
- * stopping there as the pane's own do), and `a` posts an ask for the
- * selected commit: the keys stay in the region through all of them.
+ * posts a focus, as the region takes the keys. Then the arrows, `j` and `k`
+ * post a line, the page keys, Space, `f` and `b` a page, `v` a mark, Tab a
+ * switch and `a` an ask: what each does is the hooks module's to say, by
+ * whether the list or the content has the keys. The lines under the cursor
+ * are drawn inverse, as a drag is.
  *
- * @param props the window of lines, its offset, and the included ranges
+ * @param props the window of lines, its offset, the included ranges, the cursor
  * @param surface the region's elements, state, size, input and port
  * @returns the rows
  */
@@ -121,10 +129,13 @@ const diffClient: ClientModule<DiffClientProps, State> = (props, surface) => {
 
   const state = surface.state ?? IDLE
   const dragged = rangeOf(state)
+  const marked = props.marked ?? null
+  const isIn = (range: LineRange | null, at: number): boolean =>
+    range !== null && at >= range.from && at <= range.to
 
   const rows: RenderElement[] = props.lines.map((line, index) => {
     const at = props.offset + index
-    const isDragged = dragged !== null && at >= dragged.from && at <= dragged.to
+    const isInverse = isIn(dragged, at) || isIn(marked, at)
     const gutter = gutterOf(at, props.included)
 
     return (
@@ -137,7 +148,7 @@ const diffClient: ClientModule<DiffClientProps, State> = (props, surface) => {
         </Text>
         <Text
           wrap="truncate-end"
-          {...(isDragged ? { inverse: true } : {})}
+          {...(isInverse ? { inverse: true } : {})}
           {...(line.color !== undefined ? { color: line.color } : {})}
           {...(line.weight !== undefined ? { weight: line.weight } : {})}
           {...(line.dim ? { dimColor: true } : {})}
@@ -200,6 +211,8 @@ function onPointer(event: ClientPointerEvent, surface: ClientSurface<State>) {
       surface.post({ kind: 'select', from, to } satisfies DiffClientPost)
     } else if (isOnIncluded) {
       surface.post({ kind: 'click', at } satisfies DiffClientPost)
+    } else {
+      surface.post({ kind: 'focus' } satisfies DiffClientPost)
     }
 
     surface.setState(IDLE)
@@ -207,7 +220,7 @@ function onPointer(event: ClientPointerEvent, surface: ClientSurface<State>) {
 }
 
 function onKey(event: ClientKeyEvent, surface: ClientSurface<State>) {
-  const post = postForKey(event, Math.max(1, surface.rows))
+  const post = postForKey(event)
 
   if (post !== null) {
     surface.post(post)
@@ -219,34 +232,38 @@ function onKey(event: ClientKeyEvent, surface: ClientSurface<State>) {
  * the region ignores.
  *
  * @param event the key
- * @param page the rows a page key moves
  * @returns the post, or null
  */
-export function postForKey(event: ClientKeyEvent, page: number): DiffClientPost | null {
+export function postForKey(event: ClientKeyEvent): DiffClientPost | null {
   if (event.key === 'a' && !event.ctrl && !event.meta) {
     return { kind: 'ask' }
   }
 
   if (event.key === 'tab') {
-    return { kind: 'move', by: event.shift ? -1 : 1, wrap: true }
+    return { kind: 'switch' }
   }
 
-  if (event.key === 'down' || event.key === 'up') {
-    return { kind: 'move', by: event.key === 'down' ? 1 : -1 }
+  if (event.key === 'v' && !event.ctrl && !event.meta) {
+    return { kind: 'mark' }
   }
 
-  const by =
-    event.key === 'j'
-      ? 1
-      : event.key === 'k'
-        ? -1
-        : event.key === 'pagedown' || event.key === 'f' || event.key === 'space'
-          ? page
-          : event.key === 'pageup' || event.key === 'b'
-            ? -page
-            : null
-
-  return by === null ? null : { kind: 'scroll', by }
+  switch (event.key) {
+    case 'down':
+    case 'j':
+      return { kind: 'line', by: 1 }
+    case 'up':
+    case 'k':
+      return { kind: 'line', by: -1 }
+    case 'pagedown':
+    case 'f':
+    case 'space':
+      return { kind: 'page', by: 1 }
+    case 'pageup':
+    case 'b':
+      return { kind: 'page', by: -1 }
+    default:
+      return null
+  }
 }
 
 export default diffClient
