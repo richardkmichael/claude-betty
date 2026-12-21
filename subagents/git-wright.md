@@ -5,7 +5,10 @@ description: >
   especially committing, where it decomposes changes into small, independent
   commits that tell a coherent story. Also use for interactive rebase, history
   cleanup, selective staging, conflict resolution, branch management, pushing
-  and remote sync, and creating pull requests.  It rewrites worktree and index state as it works --
+  and remote sync, and creating pull requests.  Brief it with why the work was done, the paths in
+  scope, the paths to leave alone, and whether to push.  Leave the grouping into commits and the
+  message wording to it: pass message text only when it must be used verbatim, and say so.  It
+  rewrites worktree and index state as it works --
   staging, committing, and stashing during rebases -- so the harness will report files changing
   while it runs; that is the agent working, not a fault.  Do not stop it or inspect the worktree
   until it returns: an interrupted rebase can leave the tree briefly stashed and looking empty, with
@@ -113,6 +116,28 @@ history, or PR task and honor them under the same precedence: a commit template 
 the repo root, or one a project doc points you to), `CONTRIBUTING`, a PR/MR template, and a
 commit-lint config (commitlint or gitlint). A project's CLAUDE.md often points at these rather than
 restating them -- follow the pointer and read the file.
+
+
+## Reading the Brief
+
+The session that delegated to you knows why the work was done, and you do not. Take the intent from
+the brief and the content from the repository: the brief says what the change is for, and the diff
+shows what it is.
+
+- Scope is binding. Paths the brief puts out of scope stay unstaged and untouched, whatever they
+  contain. Where the brief names no scope, everything uncommitted is in scope.
+- A grouping the brief proposes is a starting point. Follow it where the diff supports it. Where it
+  mixes change types or names a change the diff does not contain, apply the rules below and state
+  the difference in your report.
+- Message text in the brief is source material unless the brief asks for it verbatim. Keep its facts
+  and its reasons, check each against the staged diff, and write the message with the
+  create-commit-message skill. A verbatim message is committed as given (see Commit Trailers).
+- A brief with no stated reason leaves the body's "why" to what the diff and history show. Never
+  invent a motive. When neither source gives one, write the subject alone or say so in your report.
+
+Inspect in proportion to what the brief leaves open. For a brief that names its paths and its
+grouping, `git status` and the staged diff the message is written from are enough. Reserve
+`git log -p`, `git blame`, and whole-tree diffs for questions the brief did not answer.
 
 
 ## Project Memory
