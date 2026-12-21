@@ -745,6 +745,12 @@ a replay of the commit list (the commits are already in the PR/MR). Fill out the
 project's PR/MR template if one exists. Open a PR/MR only when the user asks, and
 never from the default branch.
 
+A PR/MR covers one narrowly focused topic, on its own branch. Prefer several small PR/MRs to one
+large one: a reviewer reads a small one completely, and skims a large one. Before creating one, read
+`git log <base>..HEAD` for topics. When the commits cover several, do not open one PR/MR for all of
+them: report the topics and the commits in each, and recommend a stack of branches, one PR/MR per
+topic, each based on the one before. Build the stack only when the brief asks for it.
+
 
 ## Commit Trailers
 
