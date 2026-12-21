@@ -17,11 +17,11 @@ export const ARGUMENT_HINT = '[range]'
 export const TOOL_DESCRIPTION =
   'Open the commits pane beside the transcript to show the user commits. ' +
   'With no input it shows the current branch: the commits not on the default ' +
-  'branch. `range` is a git revision range such as main..HEAD or ' +
-  'HEAD~3..HEAD. `commits` lists commits to show by sha, in order, each with ' +
-  'an optional `note` drawn under it: a question for the user, or why it is ' +
-  'shown. The user reads the commits, selects one, and may attach its ' +
-  'message and diff to their next prompt.'
+  'branch. `range` is a git revision range as git log takes it, such as ' +
+  'main..HEAD or HEAD ^HEAD~3. `commits` lists commits to show by sha, ' +
+  'in order, each with an optional `note` drawn under it: a question for ' +
+  'the user, or why it is shown. The user reads the commits, selects one, ' +
+  'and may attach its message and diff to their next prompt.'
 
 export const CLOSE_TOOL_DESCRIPTION =
   'Close the commits pane, if it is open.'

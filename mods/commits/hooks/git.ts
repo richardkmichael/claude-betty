@@ -55,19 +55,23 @@ export const CODE_MAX_CHARS = 10000
 const FALLBACK_COUNT = 20
 
 /**
- * Whether a revision spec typed by a person or the model is safe to hand git
- * as one argument: not an option, no whitespace or control characters.
+ * The revisions typed by a person or the model, split on whitespace, as
+ * `git log` takes them: `main..HEAD`, `HEAD ^HEAD~3`. Null when there are
+ * none, or when one is unsafe to hand git as an argument: an option, or one
+ * holding a control character. Whether each names a revision is git's to
+ * check, as `logOf` ends them with `--`.
  *
- * @param text the spec
- * @returns true when git may take it as a revision
+ * @param text the revisions
+ * @returns the revisions, or null
  */
-export function isSafeRevspec(text: string): boolean {
-  return (
-    text.length > 0 &&
-    text.length <= 200 &&
-    !text.startsWith('-') &&
-    !/[\s\x00-\x1f\x7f]/.test(text)
-  )
+export function revisionsOf(text: string): string[] | null {
+  const revisions = text.trim().split(/\s+/).filter(revision => revision !== '')
+  const isSafe = (revision: string): boolean =>
+    !revision.startsWith('-') && !/[\x00-\x1f\x7f]/.test(revision)
+
+  return text.length <= 200 && revisions.length > 0 && revisions.every(isSafe)
+    ? revisions
+    : null
 }
 
 /**
@@ -132,13 +136,13 @@ async function defaultBranchOf(run: Run, cwd: string): Promise<string | null> {
 }
 
 /**
- * A range as typed: `main..HEAD`, `HEAD~3..HEAD`.
+ * A range as typed: `main..HEAD`, `HEAD ^HEAD~3`.
  *
- * @param range the revision range
+ * @param revisions the range's revisions, from `revisionsOf`
  * @returns the selection
  */
-export function rangeSelectionOf(range: string): Selection {
-  return { label: range, argv: [range] }
+export function rangeSelectionOf(revisions: readonly string[]): Selection {
+  return { label: revisions.join(' '), argv: revisions }
 }
 
 /**
@@ -165,7 +169,7 @@ export async function logOf(
   selection: Selection,
 ): Promise<Commit[]> {
   const result = await run(
-    ['git', 'log', '--no-color', LOG_FORMAT, ...selection.argv],
+    ['git', 'log', '--no-color', LOG_FORMAT, ...selection.argv, '--'],
     { cwd },
   )
 

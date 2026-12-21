@@ -599,6 +599,42 @@ describe('register', () => {
     expect(answer.deny).toContain('not a revision range')
   })
 
+  test('revisions separated by spaces each reach git log, ended by --', async ($, on) => {
+    const world = worldOf(on)
+
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ ...COMMITS, args: ' HEAD  ^HEAD~5 ' })
+
+    expect(text).toBe(`${Names.PANEL_SHOWN_TEXT}: 2 commits in HEAD ^HEAD~5`)
+
+    const logRun = world.runs.find(argv => argv[1] === 'log')
+
+    expect(logRun?.slice(-3), 'each revision is its own argument').toEqual([
+      'HEAD',
+      '^HEAD~5',
+      '--',
+    ])
+
+    await world.clock.settle()
+  })
+
+  test('an option among the revisions is refused, from the user and the model', async ($, on) => {
+    const world = worldOf(on)
+
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ ...COMMITS, args: 'HEAD --output=/tmp/x' })
+    const answer = await $.tool.call({
+      tool: Names.TOOL_FULL_NAME,
+      range: 'HEAD --output=/tmp/x',
+    })
+
+    expect(text).toContain('not a revision range')
+    expect(answer.deny).toContain('not a revision range')
+    expect(world.runs.some(argv => argv[1] === 'log'), 'git log never ran').toBe(false)
+  })
+
   test('ask marks the commit and writes its commit reference at once', async ($, on) => {
     const world = await openedWorldOf($, on)
     await $.ui.render(FOCUSED_PANE)
@@ -670,6 +706,25 @@ describe('register', () => {
     expect(commitReferencesIn(text), 'the whole commit is not named').not.toContain(whole)
     expect(withoutCommitReference(text, short)).toBe(`${long} why?`)
     expect(withoutCommitReference(text, whole), 'nothing to strip').toBe(text)
+  })
+
+  test('the pane keeps the keys it would otherwise hand to the composer', async () => {
+    expect(paneKeyActionOf({ key: Names.ASK_HOTKEY })).toBe('ask')
+    expect(paneKeyActionOf({ key: 'A', shift: true }), 'Shift is ignored, as by a hotkey').toBe('ask')
+    expect(paneKeyActionOf({ key: 'space' })).toBe('page-forward')
+    expect(paneKeyActionOf({ key: Names.PAGE_FORWARD_HOTKEY })).toBe('page-forward')
+    expect(paneKeyActionOf({ key: Names.PAGE_BACK_HOTKEY })).toBe('page-back')
+
+    for (const key of ['x', '7', '?', 'backspace', 'delete']) {
+      expect(paneKeyActionOf({ key }), `${key} stays out of the draft`).toBe('take')
+    }
+
+    for (const key of ['tab', 'return', 'escape', 'up', 'down', 'left', 'pageup', 'home']) {
+      expect(paneKeyActionOf({ key }), `${key} is the engine's`).toBe('pass')
+    }
+
+    expect(paneKeyActionOf({ key: 'a', ctrl: true }), 'a chord passes').toBe('pass')
+    expect(paneKeyActionOf({ key: 'backspace', meta: true }), 'a chord passes').toBe('pass')
   })
 
   test('Opt+Backspace makes a range of lines the whole commit, then removes it', async () => {
@@ -1122,6 +1177,14 @@ describe('register', () => {
 
     expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'b pages back').toBeDefined()
 
+    await ui.key({ key: 'space', in: 'diff' })
+    await world.clock.settle()
+
+    expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'Space pages forward').toBeUndefined()
+
+    await ui.key({ key: 'b', in: 'diff' })
+    await world.clock.settle()
+
     await ui.key({ key: 'down', in: 'diff' })
     await world.clock.settle()
 
@@ -1169,14 +1232,6 @@ describe('register', () => {
 
     await ui.key({ key: 'tab', shift: true, in: 'diff' })
     await world.clock.settle()
-    await ui.key({ key: 'space', in: 'diff' })
-    await world.clock.settle()
-
-    expect(await ui.find({ in: 'diff', text: /Add the pane/ }), 'Space pages forward').toBeUndefined()
-
-    await ui.key({ key: 'b', in: 'diff' })
-    await world.clock.settle()
-
     await ui.redraw()
 
     expect(textOf(await $.ui.render(PANE))).toContain('❯ ⧉ aaaaaaa Add the pane')

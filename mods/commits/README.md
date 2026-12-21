@@ -8,12 +8,12 @@ prompt as hidden context.
 
 ## Doors
 
-| door                  | who     | what it lists                                        |
-| --------------------- | ------- | ---------------------------------------------------- |
-| `/commits`            | the user | `origin/HEAD..HEAD`, else `main` or `master`, else 20 |
-| `/commits <range>`    | the user | the range as typed (`main..HEAD`, `HEAD~3..HEAD`)     |
-| `mcp__commits__show`  | Claude  | `range`, or `commits: [{ sha, note? }]`, or the branch |
-| `mcp__commits__close` | Claude  | closes the pane                                      |
+| door                  | who      | what it lists                                          |
+| --------------------- | -------- | ------------------------------------------------------ |
+| `/commits`            | the user | `origin/HEAD..HEAD`, else `main` or `master`, else 20  |
+| `/commits <range>`    | the user | the range as typed (`main..HEAD`, `HEAD ^HEAD~3`)      |
+| `mcp__commits__show`  | Claude   | `range`, or `commits: [{ sha, note? }]`, or the branch |
+| `mcp__commits__close` | Claude   | closes the pane                                        |
 
 Both doors call one implementation. The user's command answers with a line
 in the transcript and a hidden note telling Claude the pane is open; the

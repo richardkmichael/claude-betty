@@ -98,8 +98,9 @@ const TOOL_INPUT_SCHEMA = {
     range: {
       type: 'string',
       description:
-        'A git revision range to list, newest first: main..HEAD, ' +
-        'HEAD~3..HEAD. Leave out when giving `commits`.',
+        'A git revision range to list, newest first, as git log takes it: ' +
+        'main..HEAD, or revisions separated by spaces, HEAD ^HEAD~3. ' +
+        'Leave out when giving `commits`.',
     },
     commits: {
       type: 'array',
@@ -365,8 +366,8 @@ export function paneKeyActionOf(event: ClientKeyEvent): PaneKeyAction {
   }
 }
 
- * Registers the commits pane: `/commits` and the model's `show` tool open
 /**
+ * Registers the commits pane: `/commits` and the model's `show` tool open
  * it, the Pane drawing lists the commits over a window on the selected one's
  * content, and the ask button rides commits on the next prompt.
  *
@@ -1046,17 +1047,18 @@ export function register(on: On) {
     }
 
     const args = e.args.trim()
+    const revisions = args === '' ? [] : Git.revisionsOf(args)
 
-    if (args !== '' && !Git.isSafeRevspec(args)) {
+    if (revisions === null) {
       return {
         text: `${Names.COMMAND_NAME}: not a revision range: ${lineOf(args)}`,
       }
     }
 
     const selection =
-      args === ''
+      revisions.length === 0
         ? await Git.branchSelectionOf(engine.run, cwd)
-        : Git.rangeSelectionOf(args)
+        : Git.rangeSelectionOf(revisions)
 
     const shown = await showCommits(engine, selection, {})
 
@@ -1234,10 +1236,10 @@ export function register(on: On) {
     }
   })
 
-    const post = postOf(e.data)
-
   on('ui.message', { requestId: Names.PANE_ID, element: 'diff' }, async ($, e, next) => {
     const engine = host
+    const post = postOf(e.data)
+
     if (!engine || !post) {
       return next(e)
     }
@@ -1489,8 +1491,10 @@ function showInputOf(e: object): ShowInput | string {
     return 'range must be a string'
   }
 
-  if (range !== undefined && !Git.isSafeRevspec(range.trim())) {
-    return `not a revision range: ${lineOf(range)}`
+  const revisions = range === undefined ? undefined : Git.revisionsOf(range)
+
+  if (revisions === null) {
+    return `not a revision range: ${lineOf(String(range))}`
   }
 
   if (commits !== undefined && !Array.isArray(commits)) {
@@ -1523,13 +1527,13 @@ function showInputOf(e: object): ShowInput | string {
     }
   }
 
-  if (range !== undefined && shas.length > 0) {
+  if (revisions !== undefined && shas.length > 0) {
     return 'give either range or commits, not both'
   }
 
   const selection =
-    range !== undefined
-      ? Git.rangeSelectionOf(range.trim())
+    revisions !== undefined
+      ? Git.rangeSelectionOf(revisions)
       : shas.length > 0
         ? Git.commitsSelectionOf(shas)
         : null
