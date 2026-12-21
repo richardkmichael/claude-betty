@@ -490,11 +490,27 @@ describe('register', () => {
   test('the selected row seeds the ring and the ask button has its hotkey', async ($, on) => {
     await openedWorldOf($, on)
 
-    const drawn = JSON.stringify(await $.ui.render(PANE))
+    const drawn = JSON.stringify(await $.ui.render(FOCUSED_PANE))
 
     expect(drawn).toContain('"key":"commit:aaaaaaa"')
     expect(drawn.match(/"autoFocus":true/g), 'one element seeds the ring').toHaveLength(1)
     expect(drawn).toContain(`"hotkey":"${Names.ASK_HOTKEY}"`)
+  })
+
+  test('while the prompt has the keys the rows are plain text, so a click on one gives the pane the keys', async ($, on) => {
+    await openedWorldOf($, on)
+
+    const tree = await $.ui.render(PANE)
+    const drawn = JSON.stringify(tree)
+
+    expect(drawn, 'no row is a Button').not.toContain('"key":"commit:')
+    expect(drawn).not.toContain('"autoFocus":true')
+    expect(textOf(tree), 'the rows read the same').toContain('❯   aaaaaaa Add the pane')
+    expect(drawn, 'the header keeps its key carriers').toContain(`"hotkey":"${Names.ASK_HOTKEY}"`)
+
+    const desktop = JSON.stringify(await $.ui.render({ ...PANE, surface: 'desktop' }))
+
+    expect(desktop, 'the desktop app keeps the rows as Buttons').toContain('"key":"commit:aaaaaaa"')
   })
 
   test('the arrows move the selection, and f and b page the content under the pinned list', async ($, on) => {

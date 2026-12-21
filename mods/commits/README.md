@@ -29,6 +29,11 @@ the pinned rows.
 The pane opens holding the keyboard, with the focus ring on the selected
 row. `ctrl+x tab` gives a pane the keys later; `ctrl+x x` closes one.
 
+A click on the list or the header gives the pane the keys too. In the terminal the engine moves the
+keyboard on a click on plain text and not on a click on a Button, so while the prompt has the keys
+the rows are drawn as text: the first click on a row takes the keyboard, and a click on a row after
+that selects it.
+
 | key               | what it does                                              |
 | ----------------- | --------------------------------------------------------- |
 | Tab, Shift+Tab    | move the ring; a row it lands on becomes the selection    |

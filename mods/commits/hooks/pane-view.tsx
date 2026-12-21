@@ -62,6 +62,13 @@ export type PaneModel = {
   bodyColumns: number
 }
 
+  /**
+   * Whether a commit's row is a Button. In the terminal it is one only while
+   * the pane holds the keyboard: a click on a Button moves no keyboard, and a
+   * click on plain text gives the pane the keys, so a row drawn as text lets a
+   * click on the list take them from the prompt.
+   */
+  isListPressable: boolean
 /** An included commit by sha, whole without a range, some of its lines with one. */
 export type IncludedMark = {
   sha: string
@@ -177,6 +184,7 @@ export function commitKeyOf(commit: Pick<Commit, 'short'>): string {
  *
  * @param key an element's key
  * @param commits the listed commits
+  isListPressable: true,
  * @returns the commit, or null
  */
 export function commitOfKey(
@@ -584,15 +592,21 @@ function commitRow(
         {isWholeIncluded || isPartlyIncluded ? INCLUDED_MARK : ' '}
       </Text>
       <Text> </Text>
-      <Button
-        key={commitKeyOf(commit)}
-        plain
-        dimColor={!isSelected}
-        {...(isSelected ? { autoFocus: true as const } : {})}
-        onPress={() => actions.select(commit.sha)}
-      >
-        {label}
-      </Button>
+      {model.isListPressable ? (
+        <Button
+          key={commitKeyOf(commit)}
+          plain
+          dimColor={!isSelected}
+          {...(isSelected ? { autoFocus: true as const } : {})}
+          onPress={() => actions.select(commit.sha)}
+        >
+          {label}
+        </Button>
+      ) : (
+        <Text dimColor={!isSelected} wrap="truncate-end">
+          {label}
+        </Text>
+      )}
     </Box>,
   ]
 

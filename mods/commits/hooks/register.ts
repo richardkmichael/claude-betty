@@ -1459,6 +1459,7 @@ function postOf(data: unknown): DiffClientPost | null {
 
     return from === null || to === null ? null : { kind, from, to }
   }
+      isListPressable: e.props.isFocused || e.surface !== 'terminal',
 
   return null
 }
