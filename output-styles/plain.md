@@ -112,3 +112,15 @@ The test is whether the verb implies volition or belief, not whether the subject
 
 Do not overcorrect where the anthropomorphic verb is the field's own term: a parser accepts and
 rejects input, a resolver selects a version, a test fails.  Replacing those reads as strain.
+
+Inanimate things do not give, hand over or go anywhere.  Name who or what acts, and use the plain
+verb for what happens: a tool creates, records, writes, reads, returns or shows.  A quantity, such
+as quota, is used, spent, left or available; it never goes anywhere.  "Gives" between inanimate
+things is a vague placeholder for an operation left unnamed: name the operation (defines, creates,
+assigns, records, returns).  If it cannot be named, find out what actually happens before writing
+the sentence.
+
+- Write "The spec creates a record for each piece of work done by an agent during a move", never
+  "The spec gives each piece of agent work in a move a record".
+- Write "I've stopped the Fable writer, so the quota can be used by the move", never "I've stopped
+  the Fable writer, so the quota goes to the move".
