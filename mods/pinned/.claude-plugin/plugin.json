@@ -1,0 +1,9 @@
+{
+  "name": "pinned",
+  "version": "0.1.0",
+  "description": "Pin a message in the conversation with a click on its mark, or Claude's last reply with /pin; /pinned opens a pane listing the pins, each foldable to a one-line summary, reorderable by a drag, with controls to copy it and to scroll the conversation to it.",
+  "author": {
+    "name": "Richard Michael"
+  },
+  "types": "./types/index.d.ts"
+}

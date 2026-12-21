@@ -70,6 +70,9 @@ Mods are Claude Code plugins with a hooks module.
 - `commits` — `/commits` opens a pane beside the transcript listing the branch's commits, with the
   selected commit's message and diff. Claude can open the same pane, naming the commits to show. A
   commit the user picks goes to Claude with their next prompt. See `mods/commits/README.md`.
+- `pinned` — pins messages of the conversation for reference, by a click on a message's mark or with
+  `/pin`. `/pinned` opens a pane listing the pins, each foldable to a one-line summary. See
+  `mods/pinned/README.md`.
 - `statusline` — draws `statusline.py`'s line above the prompt on Claude Code Desktop, which has no
   status line setting. See `mods/statusline/README.md`.
 

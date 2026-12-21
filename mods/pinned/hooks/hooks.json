@@ -1,0 +1,4 @@
+{
+  "description": "Pinned messages: a pin mark on each message of the conversation, /pin for Claude's last reply, and /pinned for the pane that lists the pins",
+  "modules": ["./register.tsx"]
+}
