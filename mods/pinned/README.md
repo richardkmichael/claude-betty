@@ -67,6 +67,7 @@ and `↖` has nothing to scroll to.
 
 - The marks are drawn in the terminal and the desktop app only.  In the terminal, a click needs the
   fullscreen layout.
+- A mobile app may draw no text field, and then `✎` shows none there.  The summary stays as it was.
 - The desktop app does not let a mod scroll the conversation, so a card there has no `↖`.
 - In the desktop app, the list of folded cards can stay blank while the region that hears a drag
   loads.

@@ -247,6 +247,26 @@ describe('pinned', () => {
     expect(JSON.stringify(await $.ui.render(promptOf('u2', 'From a host.', 'sdk')))).not.toContain('"key":"pin"')
   })
 
+  test('on mobile, which may draw no text field, a card keeps its line while it is retyped', async ($, on) => {
+    await startedWorldOf($, on)
+    await pinReply($, 'm1', 'The message body')
+
+    const mobile = { ...PANE, surface: 'mobile' } as RenderInput<'Pane'>
+
+    const pane = await $.ui.mount({ plugin: PLUGIN, ...mobile, surface: 'mobile' })
+
+    await pane.press({ key: 'rename:m1' })
+
+    const drawn = JSON.stringify(await $.ui.render(mobile))
+
+    expect(drawn).toContain('The message body')
+    expect(drawn, 'the field').toContain('"key":"title:m1"')
+    expect(drawn, 'and the line as text').toContain('"children":["A summary"]')
+    expect(drawn, 'no region to drag in').not.toContain('"type":"Client"')
+
+    await pane.unmount()
+  })
+
   test('a second click unpins, and an empty pane says how to pin', async ($, on) => {
     await startedWorldOf($, on)
     await pinReply($, 'm1', 'Some text.')

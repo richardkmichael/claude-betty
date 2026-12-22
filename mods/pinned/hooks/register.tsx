@@ -468,6 +468,9 @@ export const register: Register = on => {
     const Client = 'Client' in table ? table.Client : undefined
     // Only the terminal lets a mod scroll the conversation.
     const isConversationScrollable = e.surface === 'terminal'
+    // A mobile app that draws no text field is sent an empty box in its place,
+    // and does not say so: a line being retyped stays drawn above the field.
+    const isLineKeptWhileRenaming = e.surface === 'mobile'
     const list = await read($, pins)
     const renaming = await read($, editing)
     const columns = e.props.bodyColumns
@@ -611,7 +614,10 @@ export const register: Register = on => {
                     </Button>
                   )}
                   {/* The line, or while it is retyped the field in its place. */}
-                  <Box width={titleColumns}>
+                  <Box width={titleColumns} flexDirection="column">
+                    {isRenaming && isLineKeptWhileRenaming ? (
+                      <Text wrap="truncate-end">{labelOf(one)}</Text>
+                    ) : null}
                     {isRenaming ? (
                       <Input
                         key={`title:${one.id}`}
