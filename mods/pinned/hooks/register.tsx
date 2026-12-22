@@ -1,5 +1,5 @@
 import { atom, memberOf, read, update } from 'claude-code'
-import type { ElementTable, EngineInterface, Register, RenderElement } from 'claude-code'
+import type { ElementTable, EngineInterface, Register, RenderElement, RenderSurface } from 'claude-code'
 
 import type { Pin, PinStyle } from '../types'
 import { foldedRowsOf } from './folded-client'
@@ -17,12 +17,23 @@ const PIN_COMMAND = 'pin'
 const MARK = '⚲'
 const MARK_COLUMNS = 1
 
+/** The columns kept to the left of a message on the desktop for its mark. */
+const MARK_GUTTER_COLUMNS = 3
+
 /**
  * The colour of a pin's mark and of its card's border, by who wrote the
  * message: a reply's, and the person's own.
  */
 const REPLY_COLOR = 'yellow'
 const USER_COLOR = 'cyan'
+
+/**
+ * The same two on the other surfaces, which draw the terminal's named colours
+ * too muted to tell from each other or from a dim mark. Both read on a light
+ * and on a dark background.
+ */
+const APP_REPLY_COLOR = '#ea580c'
+const APP_USER_COLOR = '#3b82f6'
 
 const STYLES: readonly PinStyle[] = ['whole', 'mark', 'hover']
 
@@ -95,6 +106,19 @@ const RECENT_ROWS = 50
 
 type Dollar = EngineInterface
 
+/** The surfaces a message's mark is drawn on. */
+function isMarkedSurface(surface: RenderSurface): surface is 'terminal' | 'desktop' {
+  return surface === 'terminal' || surface === 'desktop'
+}
+
+/**
+ * Whether a message is the person's own, by where it came from: the prompt.
+ * The desktop app submits what is typed in it as an SDK host does.
+ */
+function isOwnMessage(surface: 'terminal' | 'desktop', kind: string): boolean {
+  return kind === 'composer' || (surface === 'desktop' && kind === 'sdk')
+}
+
 function isPinStyle(text: string): text is PinStyle {
   return STYLES.some(one => one === text)
 }
@@ -143,9 +167,16 @@ function labelOf(pin: Pin): string {
   return pin.role === 'user' ? `You: ${titleOf(pin)}` : titleOf(pin)
 }
 
-/** The colour a pin is drawn in, by who wrote its message: the person, or with no role a reply. */
-function colorOf(role?: Pin['role']): string {
-  return role === 'user' ? USER_COLOR : REPLY_COLOR
+/**
+ * The colour a pin is drawn in on a surface, by who wrote its message: the
+ * person, or with no role a reply.
+ */
+function colorOf(surface: RenderSurface, role?: Pin['role']): string {
+  if (surface === 'terminal') {
+    return role === 'user' ? USER_COLOR : REPLY_COLOR
+  }
+
+  return role === 'user' ? APP_USER_COLOR : APP_REPLY_COLOR
 }
 
 /** The pins with one changed by `change`. */
@@ -353,23 +384,24 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (e.surface !== 'terminal') {
+    if (!isMarkedSurface(e.surface)) {
       return next(e)
     }
 
     const table = $.ui.resolve(e)
     const { Box, Text, Button } = table
+    const isDesktop = e.surface === 'desktop'
     const message = { id: e.requestId }
     const isPinned = (await read($, pins)).some(one => one.id === message.id)
     const how = await read($, style)
     const onPress = () => attempt($, () => toggle($, message, e.props.text))
 
-    if (how === 'whole') {
+    if (how === 'whole' && !isDesktop) {
       return (
         <Button key="pin" plain label="Pin or unpin this message" onPress={onPress}>
           <Box
             flexDirection="column"
-            {...(isPinned ? { borderStyle: 'round', borderColor: colorOf() } : {})}
+            {...(isPinned ? { borderStyle: 'round', borderColor: colorOf(e.surface) } : {})}
           >
             <Text>{e.props.text}</Text>
           </Box>
@@ -378,26 +410,29 @@ export const register: Register = on => {
     }
 
     return marked(table, await next(e), {
-      color: isPinned ? colorOf() : null,
-      isShown: how === 'mark' || isPinned,
+      color: isPinned ? colorOf(e.surface) : null,
+      isShown: isDesktop || how === 'mark' || isPinned,
+      isBeside: isDesktop,
       onPress,
     })
   })
 
   // The person's own messages take the mark as a reply does, under their
-  // chevron. Only those typed at the prompt: a notification's row or a
+  // chevron. Only those the person typed: a notification's row or a
   // teammate's is the engine's to draw.
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
-    if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') {
+    if (!isMarkedSurface(e.surface) || !isOwnMessage(e.surface, e.props.origin.kind)) {
       return next(e)
     }
 
+    const isDesktop = e.surface === 'desktop'
     const message = { id: e.requestId, role: 'user' as const }
     const isPinned = (await read($, pins)).some(one => one.id === message.id)
 
     return marked($.ui.resolve(e), await next(e), {
-      color: isPinned ? colorOf(message.role) : null,
-      isShown: (await read($, style)) === 'mark' || isPinned,
+      color: isPinned ? colorOf(e.surface, message.role) : null,
+      isShown: isDesktop || (await read($, style)) === 'mark' || isPinned,
+      isBeside: isDesktop,
       onPress: () => attempt($, () => toggle($, message, e.props.text)),
     })
   })
@@ -430,6 +465,8 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { Box, Text, Button, Markdown, Input } = table
     const Client = 'Client' in table ? table.Client : undefined
+    // Only the terminal lets a mod scroll the conversation.
+    const isConversationScrollable = e.surface === 'terminal'
     const list = await read($, pins)
     const renaming = await read($, editing)
     const columns = e.props.bodyColumns
@@ -443,7 +480,10 @@ export const register: Register = on => {
     }
 
     const isAllFolded = list.every(one => one.isFolded === true)
-    const isDraggable = Client !== undefined && isAllFolded
+    // The desktop app can leave a region blank while it loads, so a lone pin,
+    // which has no order to change, is drawn there as a card of Buttons.
+    const isRegionWorthwhile = e.surface === 'terminal' || list.length > 1
+    const isDraggable = Client !== undefined && isAllFolded && isRegionWorthwhile
 
     // Padded as a card is inside its border, so the control that folds every
     // pin stands over each card's own fold mark, and the count over the pin
@@ -481,7 +521,7 @@ export const register: Register = on => {
       // pointer is a place in the list, and the list is drawn by a region of
       // the mod's own, which hears a drag.
       const props: FoldedProps = {
-        rows: list.map(one => ({ id: one.id, title: labelOf(one), color: colorOf(one.role) })),
+        rows: list.map(one => ({ id: one.id, title: labelOf(one), color: colorOf(e.surface, one.role) })),
         columns,
         foldedMark: FOLDED_MARK,
         pinMark: MARK,
@@ -519,7 +559,7 @@ export const register: Register = on => {
           const titleColumns = Math.max(1, columns - CARD_FRAME_COLUMNS - controlsColumns)
 
           return (
-            <Box flexDirection="column" borderStyle="round" borderColor={colorOf(one.role)} paddingX={1}>
+            <Box flexDirection="column" borderStyle="round" borderColor={colorOf(e.surface, one.role)} paddingX={1}>
               <Box flexDirection="row" justifyContent="space-between">
                 {/* The controls that act on the card, then its line. */}
                 <Box flexDirection="row" gap={1}>
@@ -604,7 +644,7 @@ export const register: Register = on => {
                 {/* The controls that act on the conversation: show the message
                     there, and unpin it there. */}
                 <Box flexDirection="row" flexShrink={0} gap={1}>
-                  {isFolded ? null : (
+                  {isFolded || !isConversationScrollable ? null : (
                     <Button
                       key={`show:${one.id}`}
                       plain
@@ -621,7 +661,7 @@ export const register: Register = on => {
                     label="Unpin"
                     onPress={() => attempt($, () => unpin($, one.id))}
                   >
-                    <Text color={colorOf(one.role)}>{MARK}</Text>
+                    <Text color={colorOf(e.surface, one.role)}>{MARK}</Text>
                   </Button>
                 </Box>
               </Box>
@@ -638,15 +678,21 @@ export const register: Register = on => {
   })
 }
 
-/** How a message's mark is drawn: its colour when pinned, whether it shows, and its press. */
+/**
+ * How a message's mark is drawn: its colour when pinned, whether it shows,
+ * whether it takes columns beside the message or lies over its gutter, and
+ * its press.
+ */
 type Mark = {
   color: string | null
   isShown: boolean
+  isBeside: boolean
   onPress: () => Promise<void>
 }
 
 /**
- * A message's row with the pin mark over it. The message's bullet or chevron
+ * A message's row with its pin mark. Beside it, the mark has columns of its
+ * own before the row. Over it, in the terminal, the message's bullet or chevron
  * sits in the row's first column and its text is indented past it, so the
  * cell under it is free for the mark. A mark not shown is revealed by the
  * pointer over the message; the engine refuses that reveal on one already
@@ -658,6 +704,26 @@ function marked(
   mark: Mark,
 ): RenderElement {
   const { Box, Text, Button } = table
+  const button = (
+    <Button key="pin" plain label="Pin or unpin this message" onPress={mark.onPress}>
+      <Text {...(mark.color === null ? { dimColor: true } : { color: mark.color })}>{MARK}</Text>
+    </Button>
+  )
+
+  if (mark.isBeside) {
+    // Aligned to the start, so the mark's column is as tall as the mark alone
+    // and stays by the message's first line; stretched, it centres the mark.
+    return (
+      <Box key="message" flexDirection="row" alignItems="flex-start">
+        <Box width={MARK_GUTTER_COLUMNS} flexShrink={0}>
+          {button}
+        </Box>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+          {row}
+        </Box>
+      </Box>
+    )
+  }
 
   return (
     <Box key="message" flexDirection="column">
@@ -668,9 +734,7 @@ function marked(
         top={1}
         {...(mark.isShown ? {} : { display: 'none' as const, hover: { display: 'flex' as const } })}
       >
-        <Button key="pin" plain label="Pin or unpin this message" onPress={mark.onPress}>
-          <Text {...(mark.color === null ? { dimColor: true } : { color: mark.color })}>{MARK}</Text>
-        </Button>
+        {button}
       </Box>
     </Box>
   )

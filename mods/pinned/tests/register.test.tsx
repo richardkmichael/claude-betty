@@ -171,6 +171,75 @@ describe('pinned', () => {
     await message.unmount()
   })
 
+  test('on the desktop each message has its mark to its left, always shown', async ($, on) => {
+    await startedWorldOf($, on)
+
+    for (const [input, color] of [
+      [replyOf('m1', 'Some text.'), '#ea580c'],
+      [promptOf('u1', 'Please do this.', 'sdk'), '#3b82f6'],
+    ] as const) {
+      const desktop = { ...input, surface: 'desktop' } as typeof input
+      const unpinned = JSON.stringify(await $.ui.render(desktop))
+
+      expect(unpinned, "the engine's row is kept").toContain('engine row')
+      expect(unpinned).toContain('"key":"pin"')
+      expect(unpinned.indexOf('"key":"pin"'), 'before the row').toBeLessThan(unpinned.indexOf('engine row'))
+      expect(unpinned, "by the message's first line").toContain('"alignItems":"flex-start"')
+      expect(unpinned, 'shown without the pointer').not.toContain('"display":"none"')
+      expect(unpinned, 'not over the text').not.toContain('"position":"absolute"')
+
+      const message = await $.ui.mount({ plugin: PLUGIN, ...desktop })
+
+      await message.press({ key: 'pin' })
+      await message.unmount()
+
+      expect(JSON.stringify(await $.ui.render(desktop))).toContain(`"color":"${color}"`)
+    }
+
+    expect(await drawnPane($)).toContain('2 pinned')
+
+    const notice = { ...promptOf('n1', 'A task ended.', 'task-notification'), surface: 'desktop' }
+
+    expect(
+      JSON.stringify(await $.ui.render(notice as RenderInput<'UserMessage'>)),
+      "no mark on a notification's row",
+    ).not.toContain('"key":"pin"')
+  })
+
+  test('on the desktop a lone folded pin stays a card, several are draggable, and none has the control that scrolls', async ($, on) => {
+    await startedWorldOf($, on)
+    await pinReply($, 'm1', 'The message body')
+
+    const desktop = { ...PANE, surface: 'desktop' } as RenderInput<'Pane'>
+    const open = JSON.stringify(await $.ui.render(desktop))
+
+    expect(open).toContain('The message body')
+    expect(open).not.toContain('"key":"show:m1"')
+
+    const pane = await $.ui.mount({ plugin: PLUGIN, ...desktop, surface: 'desktop' })
+
+    await pane.press({ key: 'fold:m1' })
+
+    const folded = JSON.stringify(await $.ui.render(desktop))
+
+    expect(folded, 'the card keeps its line').toContain('A summary')
+    expect(folded).toContain('"key":"fold:m1"')
+    expect(folded).not.toContain('The message body')
+    expect(folded).not.toContain('"type":"Client"')
+
+    await pinReply($, 'm2', 'Another body')
+    await pane.redraw()
+    await pane.press({ key: 'fold:m2' })
+
+    const several = JSON.stringify(await $.ui.render(desktop))
+
+    expect(several).toContain('"type":"Client"')
+    expect(several).toContain('drag to order')
+    expect(several, "in the desktop's colours").toContain('"color":"#ea580c"')
+
+    await pane.unmount()
+  })
+
   test('a second click unpins, and an empty pane says how to pin', async ($, on) => {
     await startedWorldOf($, on)
     await pinReply($, 'm1', 'Some text.')

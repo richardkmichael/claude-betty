@@ -23,6 +23,10 @@ person's own.  `/pinned <style>` sets how an unpinned message is marked:
 | `mark`  | always shows its mark, dim                                                     |
 | `whole` | is itself the button: a click anywhere on a reply pins it, drawn as plain text |
 
+In the desktop app, every reply and every message typed at the prompt has its mark to its left, by
+its first line, always shown.  A pinned message's mark is orange on a reply and blue on a message of
+the person's own.  The styles apply to the terminal only.
+
 A pin is of one block of a reply, the text between two tool calls, since that is what the engine
 draws as a message.
 
@@ -49,7 +53,8 @@ it does not, the card shows the message's first line.  Opening the pane asks aga
 without one.
 
 When every card is folded, `≡` becomes `Ⅲ`, which opens them all, and the cards can be dragged to
-reorder: press on one, move it, and release.  A folded card has no `↖`.
+reorder: press on one, move it, and release.  A folded card has no `↖`.  In the desktop app, no card
+has `↖`, and a drag needs two pins or more.
 
 ## What is kept
 
@@ -60,7 +65,11 @@ and `↖` has nothing to scroll to.
 
 ## Limits
 
-- The marks are drawn in the terminal only, and a click needs the fullscreen layout.
+- The marks are drawn in the terminal and the desktop app only.  In the terminal, a click needs the
+  fullscreen layout.
+- The desktop app does not let a mod scroll the conversation, so a card there has no `↖`.
+- In the desktop app, the list of folded cards can stay blank while the region that hears a drag
+  loads.
 - `whole` draws a reply as plain text, its markdown unrendered: the engine takes text and boxes in a
   button, and no rendered markdown.
 - Open cards cannot be dragged.  The engine reports a drag to a region the mod draws by rows, and
