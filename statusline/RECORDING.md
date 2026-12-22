@@ -14,6 +14,7 @@ else `~/.local/state/claude-statusline-quota`.
 sessions/<session_id>.json                         one session's latest reading
 accounts/<account_uuid>/usage.json                 the usage endpoint's last answer
 accounts/<account_uuid>/history/<YYYY-MM-DD>.jsonl readings that moved, one file per UTC day
+accounts/<account_uuid>/label.json                 the account's name, for sessions a host signs in
 accounts/<account_uuid>/fetch.lock                 when a fetch was last attempted (its mtime)
 accounts/<account_uuid>/fetches/<YYYY-MM-DD>.jsonl every usage-endpoint fetch attempted
 ```

@@ -197,7 +197,8 @@ def session_config(cfg):
 
     Claude Code Desktop gives a session its own credentials and names their account in the
     environment. .claude.json goes on naming the login the terminal uses, which may be a different
-    account. The host does not name the organization, so the label comes from the email address.
+    account. The host does not name the organization, so the label is the one remember_label kept
+    when the terminal was logged in to the account, or before that comes from the email address.
     """
     account = os.environ.get("CLAUDE_CODE_ACCOUNT_UUID")
     if not account or account == account_uuid(cfg):
@@ -237,6 +238,8 @@ def claude_account(cfg):
     a = cfg.get("oauthAccount") or {}
     email, org = a.get("emailAddress", ""), a.get("organizationName", "")
     label = ACCOUNT_LABELS.get(email)
+    if not label and cfg.get("isHostAccount"):
+        label = read_json(label_path(account_uuid(cfg))).get("label")
     if label:
         return label
     if a.get("organizationType") in ("claude_team", "claude_enterprise"):
@@ -244,6 +247,21 @@ def claude_account(cfg):
     if org.endswith("'s Organization"):
         return "Personal"
     return email.split("@")[0]
+
+
+def label_path(account):
+    """Where the account's label is kept for sessions a host signs in."""
+    return state_dir("accounts", account, "label.json")
+
+
+def remember_label(cfg):
+    """Keep the label of the login in .claude.json, which alone names the organization.
+
+    Written only when it changed, so a render ordinarily costs one small read.
+    """
+    account, label = account_uuid(cfg), claude_account(cfg)
+    if account and label and read_json(label_path(account)).get("label") != label:
+        write_json(label_path(account), {"label": label})
 
 
 # The endpoint allows about five requests per five minutes per account, shared with Claude Code's
@@ -992,7 +1010,10 @@ def main(record_only, use_cached_limits=False, as_sections=False):
         data = json.load(sys.stdin)
     except Exception:
         return ""  # no payload: nothing sensible to draw
-    cfg = session_config(claude_config())
+    login = claude_config()
+    with contextlib.suppress(Exception):
+        remember_label(login)
+    cfg = session_config(login)
     # A recording that fails must not cost the line. The MCP server that reads it reports a
     # recording gone stale as an error, so a failure here still surfaces where it matters.
     with contextlib.suppress(Exception):

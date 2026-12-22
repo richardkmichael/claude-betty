@@ -236,6 +236,17 @@ def test_usage_only_the_host_could_refresh_is_dropped_once_stale_and_never_fetch
     assert not os.path.exists(os.path.join(machine.state, "accounts", "acc-b", "fetch.lock"))
 
 
+def test_an_account_the_host_signed_in_keeps_the_label_its_login_had(machine):
+    path = os.path.join(machine.config, ".claude.json")
+    account = {"accountUuid": "acc-b", "emailAddress": "host@example.com"}
+    with open(path, "w") as f:
+        json.dump({"oauthAccount": {**account, "organizationName": "host's Organization"}}, f)
+    assert "Personal | Opus" in machine.render("acc-b", 20).stdout
+    machine.login("acc-a")
+    machine.host_signs_in("acc-b", "host@example.com")
+    assert "Personal | Opus" in machine.render("acc-b", 20).stdout
+
+
 def test_the_host_naming_the_stored_login_changes_nothing(machine):
     machine.host_signs_in("acc-a", "host@example.com")
     assert "x | Opus" in machine.render("acc-a", 20).stdout
