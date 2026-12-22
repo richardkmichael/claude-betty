@@ -112,11 +112,12 @@ function isMarkedSurface(surface: RenderSurface): surface is 'terminal' | 'deskt
 }
 
 /**
- * Whether a message is the person's own, by where it came from: the prompt.
- * The desktop app submits what is typed in it as an SDK host does.
+ * Whether a message is the person's own, by where it came from: the prompt,
+ * or by the bridge from a phone or the web. The desktop app submits what is
+ * typed in it as an SDK host does.
  */
 function isOwnMessage(surface: 'terminal' | 'desktop', kind: string): boolean {
-  return kind === 'composer' || (surface === 'desktop' && kind === 'sdk')
+  return kind === 'composer' || kind === 'bridge' || (surface === 'desktop' && kind === 'sdk')
 }
 
 function isPinStyle(text: string): text is PinStyle {

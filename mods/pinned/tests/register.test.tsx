@@ -240,6 +240,13 @@ describe('pinned', () => {
     await pane.unmount()
   })
 
+  test("a message sent from a phone is the person's own in the terminal, and an SDK host's is not", async ($, on) => {
+    await startedWorldOf($, on)
+
+    expect(JSON.stringify(await $.ui.render(promptOf('u1', 'From my phone.', 'bridge')))).toContain('"key":"pin"')
+    expect(JSON.stringify(await $.ui.render(promptOf('u2', 'From a host.', 'sdk')))).not.toContain('"key":"pin"')
+  })
+
   test('a second click unpins, and an empty pane says how to pin', async ($, on) => {
     await startedWorldOf($, on)
     await pinReply($, 'm1', 'Some text.')
