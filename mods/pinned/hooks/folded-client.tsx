@@ -37,13 +37,13 @@ export type FoldedPost =
 type State = number
 
 /**
- * The press in progress: the pin taken, the place the pointer has it now, and
- * whether the pointer has left the pin it went down on, which makes the press
- * a drag and not a click. Kept here and not in the instance's state, which a
+ * The press in progress: the pin taken, the row the pointer went down on, the
+ * place the pointer has the pin now, and whether the pin has left its place,
+ * which makes the press a drag and not a click. Kept here and not in the instance's state, which a
  * listener reads a frame late: an `up` that follows a `down` within a frame
  * would find no press. The pane draws one list, so one variable serves.
  */
-let press: { from: number; to: number; isDrag: boolean } | null = null
+let press: { from: number; downY: number; to: number; isDrag: boolean } | null = null
 
 /**
  * The order last dropped, by id, drawn until the hooks module hands the rows
@@ -66,7 +66,12 @@ let current: FoldedProps = {
   pinMarkColumns: 1,
 }
 
-/** A folded card is a border, one line and a border; a blank row parts two cards. */
+/**
+ * A folded card is a border, one line and a border; a blank row parts two
+ * cards. Set as heights and not left to what a card holds: the desktop app
+ * draws a border thinner than a row, and a pointer's row would then name an
+ * earlier card than the one under it.
+ */
 const CARD_ROWS = 3
 const GAP_ROWS = 1
 const PITCH_ROWS = CARD_ROWS + GAP_ROWS
@@ -102,9 +107,10 @@ export function movedRows<T>(rows: readonly T[], from: number, to: number): T[] 
 
 /**
  * Draws the folded pins, a card each, and reorders them by a drag: `down`
- * takes the pin under the pointer, each `move` puts it where the pointer is,
- * the list drawn in that order as it goes, and `up` posts the move. A press
- * that never left its pin is a click: on the fold mark it posts an open, on
+ * takes the pin under the pointer and draws its border bold, each `move` puts
+ * it as many places on as the pointer has gone, the list drawn in that order
+ * as it goes, and `up` posts the move. A press that never moved its pin is a
+ * click: on the fold mark it posts an open, on
  * the pin mark an unpin.
  *
  * @param props the pins in order, the columns and the marks
@@ -137,7 +143,7 @@ const foldedClient: ClientModule<FoldedProps, State> = (props, surface) => {
       : props.rows
 
   const shown = press !== null ? movedRows(resting, press.from, press.to) : resting
-  const grabbedAt = press !== null && press.isDrag ? press.to : null
+  const grabbedAt = press !== null ? press.to : null
   const titleColumns = Math.max(
     1,
     columnsOf(surface) - 2 * SIDE_COLUMNS - CONTROLS_COLUMNS - props.pinMarkColumns,
@@ -148,15 +154,16 @@ const foldedClient: ClientModule<FoldedProps, State> = (props, surface) => {
       {shown.map((row, index) => (
         <Box
           flexDirection="row"
+          alignItems="center"
+          height={CARD_ROWS}
+          flexShrink={0}
           borderStyle={index === grabbedAt ? 'bold' : 'round'}
           borderColor={row.color}
           paddingX={1}
         >
           <Text dimColor>{`${props.foldedMark} `}</Text>
           <Box width={titleColumns}>
-            <Text wrap="truncate-end" {...(index === grabbedAt ? { inverse: true } : {})}>
-              {row.title === '' ? ' ' : row.title}
-            </Text>
+            <Text wrap="truncate-end">{row.title === '' ? ' ' : row.title}</Text>
           </Box>
           <Text color={row.color}>{` ${props.pinMark}`}</Text>
         </Box>
@@ -173,6 +180,17 @@ function columnsOf(surface: ClientSurface<State>): number {
 /** The place under a region row, a gap counted with the card above it, clamped to the list. */
 function pinAt(y: number): number {
   return Math.max(0, Math.min(resting.length - 1, Math.floor(y / PITCH_ROWS)))
+}
+
+/**
+ * The place a drag has its pin at: one on for each card's height the pointer
+ * has gone from where it went down, the first at half of one.
+ */
+function placeOf(drag: { from: number; downY: number }, y: number): number {
+  const gone = y - drag.downY
+  const places = Math.sign(gone) * Math.round(Math.abs(gone) / PITCH_ROWS)
+
+  return Math.max(0, Math.min(resting.length - 1, drag.from + places))
 }
 
 /** Which of a card's marks a column is on or beside, if either. */
@@ -194,7 +212,8 @@ function onPointer(event: ClientPointerEvent, surface: ClientSurface<State>) {
     if (resting.length > 0) {
       const from = pinAt(event.y)
 
-      press = { from, to: from, isDrag: false }
+      press = { from, downY: event.y, to: from, isDrag: false }
+      redraw()
     }
 
     return
@@ -204,8 +223,16 @@ function onPointer(event: ClientPointerEvent, surface: ClientSurface<State>) {
     return
   }
 
+  // The button came up where the region did not hear it: the pin is let go.
+  if (event.type === 'move' && event.button === undefined) {
+    press = null
+    redraw()
+
+    return
+  }
+
   if (event.type === 'move' && event.button === 'left') {
-    const to = pinAt(event.y)
+    const to = placeOf(press, event.y)
 
     if (to !== press.to || !press.isDrag) {
       const isDrag = press.isDrag || to !== press.from
@@ -221,10 +248,11 @@ function onPointer(event: ClientPointerEvent, surface: ClientSurface<State>) {
 
   if (event.type === 'up') {
     const { from, isDrag } = press
-    const to = pinAt(event.y)
+    const to = placeOf(press, event.y)
     const pin = resting[from]
 
     press = null
+    redraw()
 
     if (isDrag) {
       if (to !== from) {
@@ -233,8 +261,6 @@ function onPointer(event: ClientPointerEvent, surface: ClientSurface<State>) {
         dropped = ids
         surface.post({ kind: 'order', ids } satisfies FoldedPost)
       }
-
-      redraw()
 
       return
     }

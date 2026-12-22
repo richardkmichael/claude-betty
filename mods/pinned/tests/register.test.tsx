@@ -413,6 +413,30 @@ describe('pinned', () => {
 
     expect(await ordered()).toEqual(['First text', 'Second text', 'Third text'])
 
+    const cards = async () => JSON.stringify(await pane.find({ type: 'Box', in: 'folded' }))
+
+    expect((await cards()).match(/"height":3/g), 'each card as tall as its clicks are counted').toHaveLength(3)
+
+    // half a card's height down moves the pin one place, and back again
+    expect(await cards(), 'none grabbed at rest').not.toContain('"borderStyle":"bold"')
+
+    await pane.pointer({ type: 'down', x: 10, y: 5, button: 'left', in: 'folded' })
+
+    expect(await cards(), 'the press alone shows the card grabbed').toContain('"borderStyle":"bold"')
+    expect(await cards(), 'its text as it was').not.toContain('"inverse"')
+
+    await pane.pointer({ type: 'move', x: 10, y: 7, button: 'left', in: 'folded' })
+    await pane.pointer({ type: 'up', x: 10, y: 7, button: 'left', in: 'folded' })
+
+    expect(await cards(), 'let go').not.toContain('"borderStyle":"bold"')
+    expect(await ordered()).toEqual(['First text', 'Third text', 'Second text'])
+
+    await pane.pointer({ type: 'down', x: 10, y: 9, button: 'left', in: 'folded' })
+    await pane.pointer({ type: 'move', x: 10, y: 7, button: 'left', in: 'folded' })
+    await pane.pointer({ type: 'up', x: 10, y: 7, button: 'left', in: 'folded' })
+
+    expect(await ordered()).toEqual(['First text', 'Second text', 'Third text'])
+
     // the first card's line is row 1, the third card's rows 8 to 10
     await pane.pointer({ type: 'down', x: 10, y: 1, button: 'left', in: 'folded' })
     await pane.pointer({ type: 'move', x: 10, y: 9, button: 'left', in: 'folded' })
