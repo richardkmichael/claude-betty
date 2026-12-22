@@ -220,8 +220,8 @@ tried in a mod of this repository.
 | Box      | yes      | yes     | yes    | yes     | Flexbox: padding, margin, border, gap         |
 | Text     | yes      | yes     | yes    | yes     | Colour, background, dim, bold, italic, wrap   |
 | Button   | yes      | yes     | yes    | yes     | On the ring; `hotkey`, `action`, `plain`      |
-| Input    | yes      | yes     | no     | yes     | One-line field on the ring; raises `ui.input` |
-| Select   | yes      | yes     | no     | yes     | Picker on the ring                            |
+| Input    | yes      | yes     | varies | yes     | One-line field on the ring; raises `ui.input` |
+| Select   | yes      | yes     | varies | yes     | Picker on the ring                            |
 | Link     | yes      | yes     | yes    | yes     | Opens an https URL; not a control             |
 | Code     | yes      | yes     | yes    | yes     | Highlighted source or diff; cannot be sliced  |
 | Markdown | yes      | yes     | yes    | yes     | Rendered markdown with pressable links        |
@@ -229,6 +229,9 @@ tried in a mod of this repository.
 | Svg      | no       | yes     | yes    | yes     | Vector drawing                                |
 | Raster   | yes      | no      | no     | no      | Cell-level drawing                            |
 | Image    | yes      | no      | no     | no      | Images in terminals that show them            |
+
+In the 2.1.354 types, mobile has Input and Select too, but an app is sent one only if it reported
+that it draws them. Any other app is sent an empty Box, and a hook cannot tell which it got.
 
 Colours are a theme key or a raw colour. Text and Box accept `hover` overrides. A Button's
 `variant: 'primary'` draws it in the `suggestion` theme colour; `role: 'dismiss'` marks the Button
