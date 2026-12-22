@@ -44,6 +44,9 @@ Environment:
                               you measure the value above.
     CLAUDE_CONFIG_DIR         honoured when locating .claude.json for the account label, and the
                               credentials the usage endpoint is read with.
+    CLAUDE_CODE_ACCOUNT_UUID  set, with CLAUDE_CODE_USER_EMAIL, by a host that signs its sessions in
+                              itself, such as Claude Code Desktop. Names the session's account in
+                              place of the login in .claude.json; see session_config().
     CLAUDE_QUOTA_STATE        where quota data is recorded. Defaults to claude-statusline-quota
                               under $XDG_STATE_HOME, or ~/.local/state/claude-statusline-quota.
     COLUMNS                   overrides terminal width detection.
@@ -189,8 +192,36 @@ def claude_config():
     return read_json(path)
 
 
+def session_config(cfg):
+    """cfg with the account this session runs on, where the host signed it in as another.
+
+    Claude Code Desktop gives a session its own credentials and names their account in the
+    environment. .claude.json goes on naming the login the terminal uses, which may be a different
+    account. The host does not name the organization, so the label comes from the email address.
+    """
+    account = os.environ.get("CLAUDE_CODE_ACCOUNT_UUID")
+    if not account or account == account_uuid(cfg):
+        return cfg
+    email = os.environ.get("CLAUDE_CODE_USER_EMAIL", "")
+    host_account = {"accountUuid": account, "emailAddress": email}
+    return {**cfg, "oauthAccount": host_account, "isHostAccount": True}
+
+
+def session_usage(cfg):
+    """usage_cache for the session's account, without figures nothing here can refresh.
+
+    The stored credentials belong to the login in .claude.json, so the usage of an account only the
+    host is signed in as cannot be fetched. Its cache is filled while the terminal is logged in to
+    that account, and past USAGE_STALE_AFTER no fetch is coming to replace what it holds.
+    """
+    usage, age = usage_cache(account_uuid(cfg))
+    if cfg.get("isHostAccount") and age > USAGE_STALE_AFTER:
+        return {}, math.inf
+    return usage, age
+
+
 def account_uuid(cfg):
-    """Claude Code's own identifier for the account this config dir is authenticated as, or None.
+    """Claude Code's own identifier for the account cfg names, or None.
 
     The uuid rather than the email address, because it is what the cached usage figures are stamped
     with, so it is the value both the cache check and the lock key below have to compare against.
@@ -199,7 +230,7 @@ def account_uuid(cfg):
 
 
 def claude_account(cfg):
-    """Which account this config dir is authenticated as; the payload does not say.
+    """The name shown for the account cfg names; the payload does not say which it is.
 
     The identity lives in plaintext in the config JSON, the credential itself being in the Keychain.
     """
@@ -275,7 +306,7 @@ def usage_cache(account):
     return usage, max(0, time.time() - (record.get("fetched_at") or 0))
 
 
-def refresh_usage(age, has_limits, account):
+def refresh_usage(age, has_limits, cfg):
     """Start a detached fetch of the usage endpoint when the figures for this account are old.
 
     The per-model windows exist only at the endpoint; the payload never carries them. Claude Code
@@ -297,9 +328,11 @@ def refresh_usage(age, has_limits, account):
 
     has_limits reports whether the payload carried rate_limits, and it is the whole test for
     whether a fetch is worth making: the block is present only on a subscription session, so an API
-    key, Bedrock or Vertex session has no plan limits to read and never gets here.
+    key, Bedrock or Vertex session has no plan limits to read and never gets here. An account only
+    the host is signed in as is never fetched, because the stored token is another account's.
     """
-    if not has_limits or not account or age <= USAGE_FETCH_INTERVAL:
+    account = account_uuid(cfg)
+    if not has_limits or not account or cfg.get("isHostAccount") or age <= USAGE_FETCH_INTERVAL:
         return
     lock = state_dir("accounts", account, "fetch.lock")
     try:
@@ -380,7 +413,8 @@ def fetch_usage(account):
 
     The answer is recorded only if the login is still the account the fetch was started for. The
     token is read from whatever is logged in now, so a `/login` between the render and the request
-    would otherwise file one account's figures under the other.
+    would otherwise file one account's figures under the other. For the same reason the login is
+    read from .claude.json alone, and not through session_config.
 
     A 429 moves the lock's timestamp forward, so the renders that follow wait before trying again
     instead of retrying on the usual cadence. The wait is the Retry-After it carries, but never
@@ -811,8 +845,7 @@ def build(data, cfg):
     # the 7d gauge and the marker is written once, at the end of the run. Only a run starting at the
     # first window can be joined: a window on some other cadence sits between the gauges as an
     # ordinary item, and a marker past it would no longer read as the 7d gauge's reset.
-    account = account_uuid(cfg)
-    usage, age = usage_cache(account)
+    usage, age = session_usage(cfg)
     windows = model_windows(usage)
     limits = g("rate_limits") or {}
     weekly_reset = (limits.get("seven_day") or {}).get("resets_at") or 0
@@ -859,7 +892,7 @@ def build(data, cfg):
         add("model_quota", LEFT, f"{gauge} {left}" if left else gauge, WEEKLY if joined else None)
     # The payload's rate_limits is the test for whether this account has plan limits at all, so it
     # is what says a fetch is worth starting, whatever state the recorded figures are in.
-    refresh_usage(age, bool(limits), account)
+    refresh_usage(age, bool(limits), cfg)
 
     # ── Centre: where ─────────────────────────────────────────────────────────
     pr = g("pr") or {}
@@ -959,19 +992,18 @@ def main(record_only, use_cached_limits=False, as_sections=False):
         data = json.load(sys.stdin)
     except Exception:
         return ""  # no payload: nothing sensible to draw
-    cfg = claude_config()
+    cfg = session_config(claude_config())
     # A recording that fails must not cost the line. The MCP server that reads it reports a
     # recording gone stale as an error, so a failure here still surfaces where it matters.
     with contextlib.suppress(Exception):
         record(data, cfg)
     # Filled in after recording, so a window read from the cache is never recorded as the payload's.
     if use_cached_limits and not data.get("rate_limits"):
-        data["rate_limits"] = cached_limits(usage_cache(account_uuid(cfg))[0])
+        data["rate_limits"] = cached_limits(session_usage(cfg)[0])
     if record_only:
         # Nothing is drawn, but the per-model figures are still kept fresh for the MCP server.
-        account = account_uuid(cfg)
-        _, age = usage_cache(account)
-        refresh_usage(age, bool(data.get("rate_limits")), account)
+        _, age = session_usage(cfg)
+        refresh_usage(age, bool(data.get("rate_limits")), cfg)
         return ""
     if as_sections:
         return sections(data, cfg)

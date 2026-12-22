@@ -46,6 +46,12 @@ class Machine:
         self.env = dict(
             os.environ, CLAUDE_QUOTA_STATE=self.state, CLAUDE_CONFIG_DIR=self.config, COLUMNS="150"
         )
+        # A run from inside a Desktop session inherits the account that session is signed in as.
+        self.env.pop("CLAUDE_CODE_ACCOUNT_UUID", None)
+        self.env.pop("CLAUDE_CODE_USER_EMAIL", None)
+
+    def host_signs_in(self, account, email):
+        self.env.update(CLAUDE_CODE_ACCOUNT_UUID=account, CLAUDE_CODE_USER_EMAIL=email)
 
     def login(self, account):
         with open(os.path.join(self.config, ".claude.json"), "w") as f:
@@ -161,8 +167,8 @@ def test_record_only_prints_nothing_even_when_rendering_fails(machine):
     assert drawn.stdout.startswith("statusline error:")
 
 
-def cached_usage(machine, account, five_hour_reset):
-    """A fresh usage.json for account whose plan windows read 33% and 44%."""
+def cached_usage(machine, account, five_hour_reset, age=0):
+    """A usage.json for account, age seconds old, whose plan windows read 33% and 44%."""
     path = os.path.join(machine.state, "accounts", account, "usage.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
@@ -174,7 +180,7 @@ def cached_usage(machine, account, five_hour_reset):
         "seven_day": {"utilization": 44.0, "resets_at": iso(time.time() + 3 * 86400)},
     }
     with open(path, "w") as f:
-        json.dump({"fetched_at": time.time(), "usage": usage}, f)
+        json.dump({"fetched_at": time.time() - age, "usage": usage}, f)
 
 
 NO_LIMITS = {"model": {"display_name": "Opus"}, "context_window": {"context_window_size": 200000}}
@@ -207,6 +213,32 @@ def test_cached_limits_drop_a_window_whose_reset_has_passed(machine):
     cached_usage(machine, "acc-a", time.time() - 60)
     line = machine.render("acc-a", 0, args=["--cached-limits"], payload=NO_LIMITS).stdout
     assert "5h" not in line and "7d 44%" in line
+
+
+def test_the_account_the_host_signed_in_is_shown_and_its_own_usage_read(machine):
+    cached_usage(machine, "acc-a", time.time() + 3600)
+    machine.host_signs_in("acc-b", "host@example.com")
+    args = ["--cached-limits", "--sections"]
+    parts = json.loads(machine.render("acc-b", 0, args=args, payload=NO_LIMITS).stdout)
+    assert parts["who"] == "host | Opus"
+    assert parts["quota"] == ""  # acc-a's figures are not acc-b's
+    cached_usage(machine, "acc-b", time.time() + 3600)
+    parts = json.loads(machine.render("acc-b", 0, args=args, payload=NO_LIMITS).stdout)
+    assert "5h 33%" in parts["quota"] and "7d 44%" in parts["quota"]
+
+
+def test_usage_only_the_host_could_refresh_is_dropped_once_stale_and_never_fetched(machine):
+    machine.host_signs_in("acc-b", "host@example.com")
+    cached_usage(machine, "acc-b", time.time() + 3600, age=3600)
+    line = machine.render("acc-b", 0, args=["--cached-limits"], payload=NO_LIMITS).stdout
+    assert "5h" not in line and "7d" not in line
+    assert "5h 20%" in machine.render("acc-b", 20).stdout  # the payload's own are still drawn
+    assert not os.path.exists(os.path.join(machine.state, "accounts", "acc-b", "fetch.lock"))
+
+
+def test_the_host_naming_the_stored_login_changes_nothing(machine):
+    machine.host_signs_in("acc-a", "host@example.com")
+    assert "x | Opus" in machine.render("acc-a", 20).stdout
 
 
 # ── the usage-endpoint fetch ──────────────────────────────────────────────────
@@ -276,6 +308,13 @@ def test_an_answer_is_discarded_when_the_login_changed_during_the_fetch(fetcher,
     sl.fetch_usage("acc-a")
     assert not os.path.exists(sl.state_dir("accounts", "acc-a", "usage.json"))
     assert fetch_log(sl) == [("discarded", None)]
+
+
+def test_an_answer_is_never_filed_under_the_account_the_host_signed_in(fetcher, monkeypatch):
+    sl, _, _ = fetcher
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "acc-b")
+    sl.fetch_usage("acc-b")  # with acc-a's token
+    assert not os.path.exists(sl.state_dir("accounts", "acc-b", "usage.json"))
 
 
 def test_a_fetch_writes_usage_and_one_endpoint_row_per_change(fetcher):

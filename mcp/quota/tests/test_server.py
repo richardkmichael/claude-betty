@@ -344,6 +344,9 @@ def test_what_statusline_writes_matches_the_schemas_and_the_server_reads_it(tmp_
         },
     }
     write(str(state / "accounts" / ACCOUNT / "usage.json"), usage)
+    # A run from inside a Desktop session inherits the account that session is signed in as.
+    monkeypatch.delenv("CLAUDE_CODE_ACCOUNT_UUID", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_USER_EMAIL", raising=False)
     env = dict(
         os.environ, CLAUDE_QUOTA_STATE=str(state), CLAUDE_CONFIG_DIR=str(config), COLUMNS="150"
     )
